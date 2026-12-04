@@ -1,0 +1,200 @@
+[
+  {
+    "description": "  Como cliente de la API\n  Quiero consumir los endpoints REST\n  Para verificar el contrato del backend",
+    "elements": [
+      {
+        "description": "",
+        "id": "api-de-flowstate;la-api-responde-saludable",
+        "keyword": "Escenario",
+        "line": 7,
+        "name": "La API responde saludable",
+        "steps": [
+          {
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 8,
+            "name": "consulto GET \"/healthz\"",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 491000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 9,
+            "name": "el código de respuesta es 200",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 13000000
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      },
+      {
+        "description": "",
+        "id": "api-de-flowstate;los-endpoints-protegidos-exigen-autenticación",
+        "keyword": "Escenario",
+        "line": 11,
+        "name": "Los endpoints protegidos exigen autenticación",
+        "steps": [
+          {
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 12,
+            "name": "consulto GET \"/api/v1/notes\" sin token",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 223000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 13,
+            "name": "el código de respuesta es 401",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 9000000
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      },
+      {
+        "description": "",
+        "id": "api-de-flowstate;login-válido-devuelve-tokens-y-permite-listar-notas",
+        "keyword": "Escenario",
+        "line": 15,
+        "name": "Login válido devuelve tokens y permite listar notas",
+        "steps": [
+          {
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 16,
+            "name": "que inicié sesión en la API con \"SMOKE_EMAIL\" y \"SMOKE_PASSWORD\"",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 2046000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 17,
+            "name": "consulto GET \"/api/v1/notes\" con token",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 232000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 18,
+            "name": "el código de respuesta es 200",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 15000000
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      },
+      {
+        "description": "",
+        "id": "api-de-flowstate;crear-una-meta-con-progreso",
+        "keyword": "Escenario",
+        "line": 20,
+        "name": "Crear una meta con progreso",
+        "steps": [
+          {
+            "arguments": [],
+            "keyword": "Dado ",
+            "line": 21,
+            "name": "que inicié sesión en la API con \"SMOKE_EMAIL\" y \"SMOKE_PASSWORD\"",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 2298000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Cuando ",
+            "line": 22,
+            "name": "creo una meta \"Meta BDD API\" con objetivo 10",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 235000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Y ",
+            "line": 23,
+            "name": "registro progreso de 4 en la meta",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 255000000
+            }
+          },
+          {
+            "arguments": [],
+            "keyword": "Entonces ",
+            "line": 24,
+            "name": "la meta tiene progreso 4",
+            "match": {
+              "location": "not available:0"
+            },
+            "result": {
+              "status": "passed",
+              "duration": 8000000
+            }
+          }
+        ],
+        "tags": [],
+        "type": "scenario"
+      }
+    ],
+    "id": "api-de-flowstate",
+    "line": 2,
+    "keyword": "Característica",
+    "name": "API de FlowState",
+    "tags": [],
+    "uri": "cypress\\e2e\\api\\api.feature"
+  }
+]

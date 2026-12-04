@@ -1,0 +1,36 @@
+
+# Dependencies
+node_modules/
+
+# Build artifacts
+*.apk
+*.aab
+android/
+
+# InsForge & AI agent skills
+.insforge
+.agent
+.agents
+.augment
+.claude
+.cline
+.github/copilot*
+.kilocode
+.qoder
+.qwen
+.roo
+.trae
+.windsurf
+
+# Local secrets
+.env
+.env.local
+.env*.local
+.next
+
+# Local run artifacts
+*.log
+apps/api/api-local.exe
+test-results/
+playwright-report/
+coverage/

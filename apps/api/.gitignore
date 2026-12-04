@@ -1,0 +1,5 @@
+.env
+bin/
+cover.out
+cover.html
+tmp/
