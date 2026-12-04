@@ -34,3 +34,8 @@ apps/api/api-local.exe
 test-results/
 playwright-report/
 coverage/
+
+node_modules/
+.env
+.env.*
+!.env.example
