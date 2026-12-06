@@ -59,7 +59,7 @@
     "multiple-cucumber-html-reporter": "^4.7.0",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4",
-    "typescript": "^5",
+    "typescript": "^7",
     "vitest": "^2.0.0"
   },
   "ignoreScripts": [
