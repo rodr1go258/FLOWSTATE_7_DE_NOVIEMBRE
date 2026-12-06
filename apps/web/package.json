@@ -11,7 +11,11 @@
     "test:e2e": "playwright test",
     "cy:open": "cypress open",
     "cy:run": "cypress run",
-    "test:bdd": "cypress run"
+    "test:bdd": "cypress run",
+    "cy:web": "node cypress/report.mjs --run",
+    "cy:report": "node cypress/report.mjs",
+    "cy:live": "node cypress/report.mjs --run --live",
+    "cy:live:electron": "node cypress/report.mjs --run --live --browser=electron"
   },
   "dependencies": {
     "class-variance-authority": "^0.7.1",
@@ -35,6 +39,8 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
+    "@badeball/cypress-cucumber-preprocessor": "^21.0.3",
+    "@bahmutov/cypress-esbuild-preprocessor": "^2.2.3",
     "@playwright/test": "^1.48.0",
     "@tailwindcss/postcss": "^4",
     "@types/d3-force": "^3.0.10",
@@ -44,17 +50,17 @@
     "@types/nodemailer": "^8.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "cypress": "^13.17.0",
+    "esbuild": "^0.24.0",
     "eslint": "^9",
     "eslint-config-next": "16.2.9",
+    "http-server": "^14.1.1",
     "jsrepo": "^3.8.0",
+    "multiple-cucumber-html-reporter": "^4.7.0",
     "openapi-typescript": "^7.13.0",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^2.0.0",
-    "cypress": "^13.17.0",
-    "@badeball/cypress-cucumber-preprocessor": "^21.0.3",
-    "@bahmutov/cypress-esbuild-preprocessor": "^2.2.3",
-    "esbuild": "^0.24.0"
+    "vitest": "^2.0.0"
   },
   "ignoreScripts": [
     "sharp",

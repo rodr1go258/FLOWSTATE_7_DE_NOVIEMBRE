@@ -15,6 +15,25 @@ export default defineConfig({
     },
     async setupNodeEvents(on, config) {
       await addCucumberPreprocessorPlugin(on, config);
+      // Chrome visible: sin avisos del gestor de contraseñas ni del traductor.
+      on("before:browser:launch", (browser, launchOptions) => {
+        if (browser.family === "chromium" && browser.name !== "electron") {
+          launchOptions.args.push(
+            "--disable-save-password-bubble",
+            "--disable-features=Translate,TranslateUI",
+            "--lang=es",
+          );
+          if (launchOptions.preferences?.default) {
+            launchOptions.preferences.default.credentials_enable_service = false;
+            launchOptions.preferences.default.profile = {
+              ...(launchOptions.preferences.default.profile ?? {}),
+              password_manager_enabled: false,
+              password_manager_leak_detection: false,
+            };
+          }
+        }
+        return launchOptions;
+      });
       on(
         "file:preprocessor",
         createBundler({ plugins: [createEsbuildPlugin(config)] }),

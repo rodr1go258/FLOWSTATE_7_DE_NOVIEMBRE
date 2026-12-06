@@ -39,3 +39,11 @@ node_modules/
 .env
 .env.*
 !.env.example
+
+*.zip
+*.bak
+/cypress-en-vivo/
+/cypress-en-vivo-v2/
+/cypress-en-vivo-v3/
+/cypress-nuevas-pruebas/
+/flowstate-backend-updated/
