@@ -27,15 +27,16 @@ Característica: API de FlowState - cobertura ampliada
       """
     Entonces la respuesta tiene código 400
 
-  Escenario: Login válido devuelve usuario verificado y ambos tokens
+  Escenario: Login válido devuelve un desafío sin tokens
     Cuando hago POST "/api/v1/auth/login" sin sesión y cuerpo:
       """
       {"email":"{{email}}","password":"{{password}}"}
       """
     Entonces la respuesta tiene código 200
     Y el campo "user.verified" de la respuesta es "true"
-    Y el campo "tokens.access_token" de la respuesta existe
-    Y el campo "tokens.refresh_token" de la respuesta existe
+    Y el campo "requires_verification" de la respuesta es "true"
+    Y el campo "verification_token" de la respuesta es un UUID
+    Y el campo "tokens" de la respuesta es "null"
 
   Escenario: auth/me devuelve el usuario autenticado
     Cuando hago GET "/api/v1/auth/me" con sesión

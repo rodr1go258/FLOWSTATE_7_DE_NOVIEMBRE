@@ -54,7 +54,7 @@ describe("mock profile", () => {
     const second = googleAuth({ id_token: token });
     expect(first.user.email).toBe(token.slice(0, 8) + "@google.mock");
     expect(second.user.id).toBe(first.user.id);
-    expect(first.tokens.access_token).toContain("mock-access-");
+    expect(first.tokens?.access_token).toContain("mock-access-");
   });
 
   it("returns fresh mock tokens on refresh", () => {

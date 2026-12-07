@@ -7,8 +7,14 @@ import { useGoogleAuth } from "@/hooks/useGoogleAuth";
 import ShinyText from "@/components/ShinyText";
 import GradientText from "@/components/GradientText";
 
+const passwordRequirements = "Usa al menos 7 caracteres, con una mayúscula, una minúscula, un número y un símbolo.";
+const authErrors: Record<string, string> = {
+  invalid_credentials: "credenciales inválidas",
+  email_already_registered: "Este correo ya está registrado. Puedes iniciar sesión.",
+};
+
 export default function WelcomePage() {
-  const { login, register, google, loading, error, pendingEmail } = useAuth();
+  const { login, register, google, loading, error, pendingEmail, setError } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
@@ -31,7 +37,18 @@ export default function WelcomePage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLogin) await login({ email, password });
-    else await register({ email, password, name });
+    else {
+      if (Array.from(password).length < 7 || !/\p{Lu}/u.test(password) ||
+          !/\p{Ll}/u.test(password) || !/\p{Nd}/u.test(password) || !/[\p{P}\p{S}]/u.test(password)) {
+        setError(passwordRequirements);
+        return;
+      }
+      if (new TextEncoder().encode(password).length > 72) {
+        setError("La contraseña supera el máximo de 72 bytes.");
+        return;
+      }
+      await register({ email, password, name });
+    }
   };
 
   return (
@@ -80,7 +97,7 @@ export default function WelcomePage() {
           <div className="mb-6 flex items-center gap-6 border-b border-white/5">
             <button
               type="button"
-              onClick={() => setIsLogin(true)}
+              onClick={() => { setIsLogin(true); setError(null); }}
               className={`relative pb-2.5 text-sm font-medium transition-colors ${
                 isLogin ? "text-foreground" : "text-overlay1 hover:text-overlay2"
               }`}
@@ -90,7 +107,7 @@ export default function WelcomePage() {
             </button>
             <button
               type="button"
-              onClick={() => setIsLogin(false)}
+              onClick={() => { setIsLogin(false); setError(null); }}
               className={`relative pb-2.5 text-sm font-medium transition-colors ${
                 !isLogin ? "text-foreground" : "text-overlay1 hover:text-overlay2"
               }`}
@@ -128,6 +145,8 @@ export default function WelcomePage() {
               autoComplete={isLogin ? "current-password" : "new-password"}
             />
 
+            {!isLogin && <p className="text-xs text-overlay1">Al menos 7 caracteres, con mayúscula, minúscula, número y símbolo.</p>}
+
             {isLogin && (
               <div className="flex items-center justify-between">
                 <label className="flex cursor-pointer items-center gap-2 text-xs text-overlay1">
@@ -144,9 +163,9 @@ export default function WelcomePage() {
             )}
 
             {error && (
-              <div className="rounded-md border border-red/30 bg-red/10 px-3 py-2 font-mono text-xs text-red">
+              <div role="alert" className="rounded-md border border-red/30 bg-red/10 px-3 py-2 font-mono text-xs text-red">
                 <span className="opacity-60">!</span>{" "}
-                {error === "invalid_credentials" ? "credenciales inválidas" : error}
+                {authErrors[error] ?? error}
               </div>
             )}
 
@@ -177,7 +196,7 @@ export default function WelcomePage() {
             {isLogin ? "¿no tienes cuenta?" : "¿ya tienes cuenta?"}{" "}
             <button
               type="button"
-              onClick={() => setIsLogin(!isLogin)}
+              onClick={() => { setIsLogin(!isLogin); setError(null); }}
               className="text-mauve transition-colors hover:underline"
             >
               {isLogin ? "registrarse →" : "login →"}

@@ -39,6 +39,12 @@ async function request<T>(path: string, opts: RequestInit = {}): Promise<T> {
   const res = await fetch(url, { ...opts, headers });
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
+    if (path === "/auth/register" && res.status === 409) throw new Error("email_already_registered");
+    if (path === "/auth/login" && res.status === 401) throw new Error("invalid_credentials");
+    if (path === "/auth/verify-email" && res.status === 400) throw new Error("invalid_code");
+    if ((path === "/auth/login" || path === "/auth/register") && res.status === 503) {
+      throw new Error("No se pudo enviar el código. Inténtalo más tarde.");
+    }
     if (res.status === 401 && tokens?.refresh_token) {
       const refreshRes = await fetch(`${await getBaseURL()}/auth/refresh`, {
         method: "POST",

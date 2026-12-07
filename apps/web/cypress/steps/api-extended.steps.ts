@@ -2,9 +2,6 @@ import { After, Before, Given, When, Then } from "@badeball/cypress-cucumber-pre
 
 // Pasos de la suite ampliada de API. Estado propio, independiente de api.steps.ts.
 const api = () => Cypress.env("API_URL") as string;
-const SMOKE_EMAIL = () => Cypress.env("SMOKE_EMAIL") || "rodrigozeballos521+fs1203f@gmail.com";
-const SMOKE_PASSWORD = () => Cypress.env("SMOKE_PASSWORD") || "Flowstate2026!";
-
 type Ctx = Record<string, string>;
 let ctx: Ctx = {};
 let token = "";
@@ -43,17 +40,24 @@ function send(
 
 // ---------- Sesión ----------
 Given("que inicio sesión en la API con la cuenta de prueba", () => {
-  ctx.email = SMOKE_EMAIL();
-  ctx.password = SMOKE_PASSWORD();
+  ctx.password = Cypress.env("SMOKE_PASSWORD");
+  ctx.refresh = Cypress.env("SMOKE_REFRESH_TOKEN");
+  if (!ctx.refresh) throw new Error("Configura CYPRESS_SMOKE_REFRESH_TOKEN con una sesión ya verificada.");
   cy.request({
     method: "POST",
-    url: `${api()}/api/v1/auth/login`,
-    body: { email: ctx.email, password: ctx.password },
+    url: `${api()}/api/v1/auth/refresh`,
+    body: { refresh_token: ctx.refresh },
+    log: false,
   }).then((r) => {
-    expect(r.status, "login de la cuenta de prueba").to.eq(200);
-    token = r.body.tokens.access_token;
-    ctx.refresh = r.body.tokens.refresh_token;
-    ctx.userId = r.body.user.id;
+    token = r.body.access_token;
+    return cy.request({
+      url: `${api()}/api/v1/auth/me`,
+      headers: { Authorization: `Bearer ${token}` },
+      log: false,
+    });
+  }).then((r) => {
+    ctx.email = r.body.email;
+    ctx.userId = r.body.id;
   });
 });
 

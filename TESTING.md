@@ -117,7 +117,7 @@ esta suite automáticamente.
 ## 3. Pruebas de API (smoke)
 
 El script no requiere dependencias externas (Node 20+). Usa una cuenta ya
-verificada porque leer el código real exige acceso al buzón.
+verificada y pide el código que llega a su buzón al iniciar sesión.
 
 ```bash
 cd <raíz-del-repo>
@@ -223,10 +223,10 @@ curl -I http://localhost:3000/welcome
 ```
 
 El registro en Docker envía el código de 6 dígitos por Gmail a través de
-`/api/auth/send-code`; sin las variables de correo el registro falla al enviar
-el código, pero el resto de endpoints sigue operativo. El flujo completo se
-verificó en el stack local: registro `201`, lectura del código desde Gmail por
-IMAP, `POST /auth/verify-email` `200` y login `200` con token.
+`/api/auth/send-code`. Tanto el registro como el inicio de sesión devuelven
+un `verification_token`. Envía ese identificador y el código del correo
+a `POST /api/v1/auth/verify-email` para recibir los tokens de sesión. Si falla
+el envío, la API devuelve `503`.
 
 ### 5.1 Stack de producción (`docker-compose.prod.yml`)
 
@@ -275,8 +275,9 @@ npx cypress run --spec "cypress/e2e/ui/*.feature"
 CYPRESS_API_URL=http://localhost:8080 npx cypress run --spec "cypress/e2e/api/*.feature"
 ```
 
-Las features de API usan `CYPRESS_SMOKE_EMAIL` / `CYPRESS_SMOKE_PASSWORD` (o los
-valores por defecto de la cuenta de prueba). El reporte JSON queda en
+Las features de API usan `CYPRESS_SMOKE_REFRESH_TOKEN` de una sesión de prueba
+ya verificada y `CYPRESS_SMOKE_PASSWORD` para comprobar el desafío de inicio
+de sesión. El reporte JSON queda en
 `apps/web/cypress/reports/cucumber.json`.
 
 ---

@@ -4,7 +4,8 @@ FROM users WHERE id = $1;
 
 -- name: GetUserByEmail :one
 SELECT id, email, name, COALESCE(handle, '') AS handle, COALESCE(avatar_url, '') AS avatar_url, role, COALESCE(password_hash, '') AS password_hash, verified, created_at
-FROM users WHERE email = $1;
+FROM users WHERE lower(email) = lower($1)
+ORDER BY (email = $1) DESC, created_at, id LIMIT 1;
 
 -- name: GetUserByHandle :one
 SELECT id, email, name, COALESCE(handle, '') AS handle, COALESCE(avatar_url, '') AS avatar_url, role, COALESCE(password_hash, '') AS password_hash, verified, created_at
@@ -32,7 +33,7 @@ SELECT id, email, name, COALESCE(handle, '') AS handle, COALESCE(avatar_url, '')
 FROM users WHERE email ILIKE '%' || $1 || '%' LIMIT 10;
 
 -- name: CheckEmailExists :one
-SELECT EXISTS(SELECT 1 FROM users WHERE email = $1) AS exists;
+SELECT EXISTS(SELECT 1 FROM users WHERE lower(email) = lower($1)) AS exists;
 
 -- name: MarkUserVerified :exec
 UPDATE users SET verified = TRUE WHERE id = $1;

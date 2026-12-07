@@ -26,12 +26,12 @@ assert(reg.user.email === email, "register returns correct email");
 const preVerify = login({ email, password: "pwd" });
 assert(preVerify.requires_verification === true, "login before verify requires verification");
 
-const verified = verifyEmail({ email, code: "123456" });
+const verified = verifyEmail({ verification_token: preVerify.verification_token ?? "", code: "123456" });
 assert(verified.user.email === email, "verify succeeds");
 
 const loggedIn = login({ email, password: "pwd" });
 assert(loggedIn.user.name === "Tester", "login works after verify");
-assert(!loggedIn.requires_verification, "no verification needed after verify");
+assert(loggedIn.requires_verification === true, "login requires a new code after verify");
 
 console.log("\n--- Notes ---");
 const userId = reg.user.id;

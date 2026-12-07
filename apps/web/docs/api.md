@@ -5,7 +5,7 @@
 Base URL: `http://localhost:3000/api`
 Source of truth: `docs/api.yaml` (originally from mobile app)
 
-Auth: Bearer token in `Authorization` header. Tokens obtained via `/auth/login`, `/auth/register`, `/auth/google`.
+Auth: Bearer token in `Authorization` header. Routes `/auth/login` and `/auth/register` return a five-minute challenge. Submit `{ verification_token, code }` to `/auth/verify-email` to receive session tokens.
 Refresh: POST `/auth/refresh` with `{ refresh_token }` to get new tokens.
 
 ---
@@ -17,10 +17,10 @@ Refresh: POST `/auth/refresh` with `{ refresh_token }` to get new tokens.
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/auth/me` | Current session user |
-| POST | `/auth/login` | Email + password login |
+| POST | `/auth/login` | Check password and send an email code |
 | POST | `/auth/register` | Email + password registration |
 | POST | `/auth/google` | Google one-tap credential exchange |
-| POST | `/auth/verify-email` | Verify email with 6-digit code |
+| POST | `/auth/verify-email` | Exchange the challenge and six-digit code for session tokens |
 | POST | `/auth/logout` | Revoke tokens |
 | POST | `/auth/refresh` | Refresh access token |
 
@@ -108,7 +108,7 @@ Refresh: POST `/auth/refresh` with `{ refresh_token }` to get new tokens.
 `{ id, title, status: 'todo'|'in_progress'|'done', user_id, goal_id?, due_date?, created_at }`
 
 ### AuthResponse
-`{ user: User, tokens: { access_token, refresh_token, expires_in }, requires_verification?: boolean }`
+`{ user: User, tokens: { access_token, refresh_token, expires_in } | null, requires_verification?: boolean, verification_token?: string }`
 
 ---
 

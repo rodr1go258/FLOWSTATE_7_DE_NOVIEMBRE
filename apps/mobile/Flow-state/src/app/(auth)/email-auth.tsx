@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { View, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -11,9 +11,13 @@ export default function EmailAuthScreen() {
   const router = useRouter();
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const { login, register, loading, error, setError } = useAuth();
+  const { login, register, loading, error, setError, pendingEmail } = useAuth();
 
-  const isLogin = mode === 'login';
+  const [isLogin, setIsLogin] = useState(mode === 'login');
+
+  useEffect(() => {
+    if (pendingEmail) router.push('/(auth)/verify');
+  }, [pendingEmail, router]);
 
   async function submit() {
     Haptics.selectionAsync();
@@ -28,6 +32,11 @@ export default function EmailAuthScreen() {
     } else {
       if (!name || !password) {
         setError('Completa todos los campos');
+        return;
+      }
+      if (Array.from(password).length < 7 || !/\p{Lu}/u.test(password) ||
+          !/\p{Ll}/u.test(password) || !/\p{Nd}/u.test(password) || !/[\p{P}\p{S}]/u.test(password)) {
+        setError('Usa al menos 7 caracteres, con mayúscula, minúscula, número y símbolo.');
         return;
       }
       await register({ email, name, password });
@@ -63,7 +72,7 @@ export default function EmailAuthScreen() {
 
           <Input
             label="Contraseña"
-            placeholder="Mínimo 8 caracteres"
+            placeholder={isLogin ? "Tu contraseña" : "Al menos 7 caracteres"}
             secureTextEntry
             value={password}
             onChangeText={setPassword}
@@ -74,12 +83,16 @@ export default function EmailAuthScreen() {
 
           {error && (
             <Text variant="small" color="red" align="center">
-              {error}
+              {error === 'email_already_registered' ? 'Este correo ya está registrado. Puedes iniciar sesión.' : error}
             </Text>
           )}
 
           <Button size="lg" loading={loading} onPress={submit}>
             {isLogin ? 'Entrar' : 'Crear cuenta'}
+          </Button>
+
+          <Button variant="ghost" size="sm" onPress={() => { setError(null); setIsLogin(!isLogin); }}>
+            {isLogin ? 'Crear una cuenta' : 'Ya tengo una cuenta'}
           </Button>
 
           <Button variant="ghost" size="sm" onPress={() => router.back()}>

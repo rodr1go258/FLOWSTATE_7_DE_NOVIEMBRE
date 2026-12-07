@@ -3,12 +3,13 @@ package model
 import "errors"
 
 var (
-	ErrValidation   = errors.New("validation_error")
-	ErrUnauthorized = errors.New("unauthorized")
-	ErrForbidden    = errors.New("forbidden")
-	ErrNotFound     = errors.New("not_found")
-	ErrConflict     = errors.New("conflict")
-	ErrInternal     = errors.New("internal_error")
+	ErrValidation       = errors.New("validation_error")
+	ErrUnauthorized     = errors.New("unauthorized")
+	ErrForbidden        = errors.New("forbidden")
+	ErrNotFound         = errors.New("not_found")
+	ErrConflict         = errors.New("conflict")
+	ErrEmailUnavailable = errors.New("email_unavailable")
+	ErrInternal         = errors.New("internal_error")
 )
 
 type ValidationDetail struct {

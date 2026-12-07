@@ -3,8 +3,7 @@
  * FlowState API smoke test.
  *
  * Exercises the public API end to end against a running backend (Docker or
- * production). It uses an already verified account because verifying a new
- * account requires reading a real email inbox.
+ * production). It prompts for the sign-in code received in the test inbox.
  *
  * Usage:
  *   node scripts/api-smoke.mjs
@@ -17,6 +16,8 @@
  * Set SMOKE_INVITE_EMAIL="" to skip the invite check (single-user databases).
  */
 
+import { createInterface } from "node:readline/promises";
+
 const API_URL = (process.env.API_URL || "http://localhost:8080").replace(/\/$/, "");
 const EMAIL = process.env.SMOKE_EMAIL || "rodrigozeballos521+fs1203f@gmail.com";
 const PASSWORD = process.env.SMOKE_PASSWORD || "Flowstate2026!";
@@ -25,6 +26,7 @@ const SKIP_INVITE = process.env.SMOKE_SKIP_INVITE === "1" || INVITE_EMAIL === ""
 
 const results = [];
 let token = "";
+let refreshToken = "";
 let userId = "";
 
 function pass(name, detail = "") {
@@ -100,11 +102,25 @@ async function main() {
       body: { email: EMAIL, password: PASSWORD },
     });
     assert("login with valid credentials returns 200", status === 200, `status=${status}`);
-    assert("login returns an access token", Boolean(data?.tokens?.access_token));
-    assert("login returns a refresh token", Boolean(data?.tokens?.refresh_token));
+    assert("login returns an email challenge", Boolean(data?.verification_token) && data?.tokens === null);
     assert("login user is verified", data?.user?.verified === true);
-    token = data?.tokens?.access_token || "";
-    userId = data?.user?.id || "";
+    if (data?.verification_token) {
+      const terminal = createInterface({ input: process.stdin, output: process.stdout });
+      let code;
+      try {
+        code = (await terminal.question("Código de seis dígitos del correo de prueba: ")).trim();
+      } finally {
+        terminal.close();
+      }
+      const verified = await request("POST", "/api/v1/auth/verify-email", {
+        auth: false,
+        body: { verification_token: data.verification_token, code },
+      });
+      token = verified.data?.tokens?.access_token || "";
+      refreshToken = verified.data?.tokens?.refresh_token || "";
+      userId = verified.data?.user?.id || "";
+      assert("verification returns a token pair", verified.status === 200 && Boolean(token && refreshToken));
+    }
   }
 
   if (!token) {
@@ -120,11 +136,6 @@ async function main() {
 
   // ---- Refresh ------------------------------------------------------------
   {
-    const login = await request("POST", "/api/v1/auth/login", {
-      auth: false,
-      body: { email: EMAIL, password: PASSWORD },
-    });
-    const refreshToken = login.data?.tokens?.refresh_token;
     const { status, data } = await request("POST", "/api/v1/auth/refresh", {
       auth: false,
       body: { refresh_token: refreshToken },

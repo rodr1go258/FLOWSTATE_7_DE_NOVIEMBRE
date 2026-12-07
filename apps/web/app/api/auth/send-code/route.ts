@@ -47,8 +47,14 @@ export async function POST(req: Request) {
 
   if (gmailUser && gmailPass) {
     const transporter = nodemailer.createTransport({
-      service: "gmail",
-      auth: { user: gmailUser, pass: gmailPass },
+      host: "smtp.gmail.com",
+      port: 587,
+      secure: false,
+      requireTLS: true,
+      connectionTimeout: 8000,
+      greetingTimeout: 8000,
+      socketTimeout: 15000,
+      auth: { user: gmailUser, pass: gmailPass.replace(/\s/g, "") },
     });
     try {
       await transporter.sendMail({

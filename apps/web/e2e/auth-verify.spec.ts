@@ -41,3 +41,18 @@ test("un código incompleto mantiene el botón deshabilitado", async ({ page }) 
   await page.getByPlaceholder("000000").fill("123");
   await expect(page.getByRole("button", { name: "verificar" })).toBeDisabled();
 });
+
+test("valida la contraseña y avisa si el correo ya existe", async ({ page }) => {
+  await page.goto("/welcome");
+  await page.getByRole("button", { name: "Sign Up" }).click();
+  await page.getByPlaceholder("nombre").fill("Usuario Repetido");
+  await page.getByPlaceholder("email").fill("SOFIA@FLOWSTATE.APP");
+  await page.getByPlaceholder("password").fill("weakpass");
+  await page.locator('button[type="submit"]').click();
+  const alert = page.locator("form").getByRole("alert");
+  await expect(alert).toContainText("Usa al menos 7 caracteres");
+
+  await page.getByPlaceholder("password").fill("Aa1!xyz");
+  await page.locator('button[type="submit"]').click();
+  await expect(alert).toContainText("Este correo ya está registrado");
+});

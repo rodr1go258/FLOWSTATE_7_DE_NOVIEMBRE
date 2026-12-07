@@ -13,14 +13,15 @@ import type {
 
 export interface AuthResponse {
   user: User;
-  tokens: { access_token: string; refresh_token: string; expires_in: number };
+  tokens: { access_token: string; refresh_token: string; expires_in: number } | null;
+  verification_token?: string;
   requires_verification?: boolean;
 }
 
 export type LoginBody = { email: string; password: string };
 export type RegisterBody = { email: string; password: string; name: string };
 export type GoogleBody = { id_token: string };
-export type VerifyBody = { email: string; code: string };
+export type VerifyBody = { verification_token: string; code: string };
 
 export interface NoteCreateBody { title: string; content: string; team_id?: string | null; tags?: string[]; is_public?: boolean }
 export interface NoteUpdateBody { title?: string; content?: string; tags?: string[]; is_public?: boolean }

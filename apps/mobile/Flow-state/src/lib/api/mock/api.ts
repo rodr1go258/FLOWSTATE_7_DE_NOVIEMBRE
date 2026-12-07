@@ -3,11 +3,12 @@ import { db, genId, now, todayStr, daysAgo, type InternalUser, type User, type T
 type LoginBody = { email: string; password: string };
 type RegisterBody = { email: string; password: string; name: string };
 type GoogleBody = { id_token: string };
-type VerifyBody = { email: string; code: string };
+type VerifyBody = { verification_token: string; code: string };
 
 export interface AuthResponse {
   user: User;
-  tokens: { access_token: string; refresh_token: string; expires_in: number };
+  tokens: { access_token: string; refresh_token: string; expires_in: number } | null;
+  verification_token?: string;
   requires_verification?: boolean;
 }
 
@@ -21,14 +22,24 @@ function publicUser(u: InternalUser): User {
 }
 
 export function findUserByEmail(email: string): InternalUser | null {
-  return db.users.find((u) => u.email === email) ?? null;
+  return db.users.find((u) => u.email.toLowerCase() === email.toLowerCase()) ?? null;
+}
+
+const challenges = new Map<string, string>();
+const registeredUsers = new Set<string>();
+
+function beginVerification(user: InternalUser): AuthResponse {
+  const token = genId();
+  challenges.set(user.id, token);
+  return { user: publicUser(user), tokens: null, requires_verification: true, verification_token: token };
 }
 
 export function login(body: LoginBody): AuthResponse {
   const user = findUserByEmail(body.email);
   if (!user) throw new Error('invalid_credentials');
-  if (!user.verified) {
-    return { user: publicUser(user), tokens: tokens(), requires_verification: true };
+  if (registeredUsers.has(user.id)) {
+    if (user.password_hash !== body.password) throw new Error('invalid_credentials');
+    return beginVerification(user);
   }
   return { user: publicUser(user), tokens: tokens() };
 }
@@ -48,7 +59,8 @@ export function register(body: RegisterBody): AuthResponse {
     created_at: now(),
   };
   db.users.push(user);
-  return { user: publicUser(user), tokens: tokens(), requires_verification: true };
+  registeredUsers.add(user.id);
+  return beginVerification(user);
 }
 
 export function googleAuth(body: GoogleBody): AuthResponse {
@@ -62,9 +74,9 @@ export function googleAuth(body: GoogleBody): AuthResponse {
 }
 
 export function verifyEmail(body: VerifyBody): AuthResponse {
-  const user = findUserByEmail(body.email);
-  if (!user) throw new Error('user_not_found');
-  if (body.code.length !== 6) throw new Error('invalid_code');
+  const user = db.users.find((candidate) => challenges.get(candidate.id) === body.verification_token);
+  if (!user || body.code !== '123456') throw new Error('invalid_code');
+  challenges.delete(user.id);
   user.verified = true;
   return { user: publicUser(user), tokens: tokens() };
 }

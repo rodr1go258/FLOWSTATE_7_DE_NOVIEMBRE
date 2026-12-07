@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Email + password login */
+        /** Check the password and send a one-time sign-in code */
         post: operations["login"];
         delete?: never;
         options?: never;
@@ -81,7 +81,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Verify email code */
+        /** Verify the email challenge and open a session */
         post: operations["verifyEmail"];
         delete?: never;
         options?: never;
@@ -420,6 +420,7 @@ export interface components {
         RegisterRequest: {
             /** Format: email */
             email: string;
+            /** @description Requires uppercase and lowercase letters plus a digit and a symbol. */
             password: string;
             name: string;
         };
@@ -427,7 +428,8 @@ export interface components {
             id_token: string;
         };
         VerifyEmailRequest: {
-            email: string;
+            /** Format: uuid */
+            verification_token: string;
             code: string;
         };
         RefreshRequest: {
@@ -440,7 +442,9 @@ export interface components {
         };
         AuthResponse: {
             user: components["schemas"]["User"];
-            tokens: components["schemas"]["TokenPair"];
+            tokens: components["schemas"]["TokenPair"] | null;
+            /** Format: uuid */
+            verification_token?: string;
             requires_verification?: boolean;
         };
         UpdateProfileRequest: {
@@ -663,7 +667,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Tokens + user */
+            /** @description Email challenge sent; session tokens are issued after verification */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -674,6 +678,13 @@ export interface operations {
             };
             /** @description Invalid credentials */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Could not send verification code */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -694,7 +705,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description User created */
+            /** @description User created and email challenge sent */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -702,6 +713,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AuthResponse"];
                 };
+            };
+            /** @description Email already registered */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Could not send verification code */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

@@ -8,6 +8,7 @@ interface AuthState {
   loading: boolean;
   error: string | null;
   pendingEmail: string | null;
+  verificationToken: string | null;
   isSignUp: boolean;
   initialized: boolean;
   init: () => Promise<void>;
@@ -39,6 +40,7 @@ export const useAuth = create<AuthState>((set, get) => ({
   loading: false,
   error: null,
   pendingEmail: null,
+  verificationToken: null,
   isSignUp: false,
   initialized: false,
 
@@ -62,11 +64,13 @@ export const useAuth = create<AuthState>((set, get) => ({
     try {
       const res = await client.login(body);
       if (res.requires_verification) {
-        set({ pendingEmail: body.email, isSignUp: false });
+        if (!res.verification_token) throw new Error('No se pudo iniciar la verificación. Vuelve a intentarlo.');
+        set({ pendingEmail: res.user.email, verificationToken: res.verification_token ?? null, isSignUp: false });
         return;
       }
+      if (!res.tokens) throw new Error('No se pudo iniciar sesión.');
       await persistWithUser(res.tokens, res.user.id);
-      set({ user: res.user, pendingEmail: null, isSignUp: false });
+      set({ user: res.user, pendingEmail: null, verificationToken: null, isSignUp: false });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'unknown_error' });
     } finally {
@@ -79,11 +83,13 @@ export const useAuth = create<AuthState>((set, get) => ({
     try {
       const res = await client.register(body);
       if (res.requires_verification) {
-        set({ pendingEmail: body.email, isSignUp: true });
+        if (!res.verification_token) throw new Error('No se pudo iniciar la verificación. Vuelve a intentarlo.');
+        set({ pendingEmail: res.user.email, verificationToken: res.verification_token ?? null, isSignUp: true });
         return;
       }
+      if (!res.tokens) throw new Error('No se pudo iniciar sesión.');
       await persistWithUser(res.tokens, res.user.id);
-      set({ user: res.user, pendingEmail: null, isSignUp: false });
+      set({ user: res.user, pendingEmail: null, verificationToken: null, isSignUp: false });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'unknown_error' });
     } finally {
@@ -95,8 +101,9 @@ export const useAuth = create<AuthState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await client.googleAuth({ id_token: idToken });
+      if (!res.tokens) throw new Error('No se pudo iniciar sesión.');
       await persistWithUser(res.tokens, res.user.id);
-      set({ user: res.user, pendingEmail: null, isSignUp: false });
+      set({ user: res.user, pendingEmail: null, verificationToken: null, isSignUp: false });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'unknown_error' });
     } finally {
@@ -108,8 +115,9 @@ export const useAuth = create<AuthState>((set, get) => ({
     set({ loading: true, error: null });
     try {
       const res = await client.verifyEmail(body);
+      if (!res.tokens) throw new Error('No se pudo iniciar sesión.');
       await persistWithUser(res.tokens, res.user.id);
-      set({ user: res.user, pendingEmail: null, isSignUp: false });
+      set({ user: res.user, pendingEmail: null, verificationToken: null, isSignUp: false });
     } catch (e) {
       set({ error: e instanceof Error ? e.message : 'unknown_error' });
     } finally {
@@ -119,9 +127,9 @@ export const useAuth = create<AuthState>((set, get) => ({
 
   logout: async () => {
     await clearPersist();
-    set({ user: null, pendingEmail: null, isSignUp: false, error: null });
+    set({ user: null, pendingEmail: null, verificationToken: null, isSignUp: false, error: null });
   },
 
   setError: (error) => set({ error }),
-  clearPending: () => set({ pendingEmail: null, isSignUp: false }),
+  clearPending: () => set({ pendingEmail: null, verificationToken: null, isSignUp: false, error: null }),
 }));

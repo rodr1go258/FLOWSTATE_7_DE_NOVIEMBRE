@@ -2,9 +2,6 @@ import http from "k6/http";
 import { check } from "k6";
 
 export const API = (__ENV.API_URL || "http://localhost:8080").replace(/\/$/, "");
-const EMAIL = __ENV.SMOKE_EMAIL || "rodrigozeballos521+fs1203f@gmail.com";
-const PASSWORD = __ENV.SMOKE_PASSWORD || "Flowstate2026!";
-
 // Umbrales comunes (SLO): errores < 1 % y p95 < 800 ms en lecturas.
 export const baseThresholds = {
   http_req_failed: ["rate<0.01"],
@@ -12,14 +9,16 @@ export const baseThresholds = {
 };
 
 export function login() {
+  if (!__ENV.SMOKE_REFRESH_TOKEN) throw new Error("Configura SMOKE_REFRESH_TOKEN con una sesión ya verificada.");
   const r = http.post(
-    `${API}/api/v1/auth/login`,
-    JSON.stringify({ email: EMAIL, password: PASSWORD }),
-    { headers: { "Content-Type": "application/json" }, tags: { name: "login" } },
+    `${API}/api/v1/auth/refresh`,
+    JSON.stringify({ refresh_token: __ENV.SMOKE_REFRESH_TOKEN }),
+    { headers: { "Content-Type": "application/json" }, tags: { name: "refresh" } },
   );
-  check(r, { "login 200": (x) => x.status === 200 });
-  const b = r.json();
-  return b.tokens ? b.tokens.access_token : b.access_token;
+  if (!check(r, { "refresh 200": (x) => x.status === 200 })) {
+    throw new Error("No se pudo renovar la sesión de pruebas.");
+  }
+  return r.json("access_token");
 }
 
 export function authHeaders(token) {

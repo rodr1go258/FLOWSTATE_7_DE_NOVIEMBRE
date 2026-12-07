@@ -1,6 +1,9 @@
 package handler
 
 import (
+	"errors"
+	"net/http"
+
 	"flowstate/api/internal/middleware"
 	"flowstate/api/internal/model"
 	"flowstate/api/internal/service"
@@ -32,13 +35,16 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		return
 	}
 	resp, err := h.svc.Register(c.Request.Context(), req)
+	if errors.Is(err, model.ErrValidation) {
+		badRequest(c, "password must contain at least seven characters, including an uppercase letter, lowercase letter, number and symbol, and be at most 72 bytes")
+		return
+	}
 	if err == model.ErrConflict {
 		conflict(c)
 		return
 	}
 	if err != nil {
-		h.logger.Error("register failed", zap.Error(err), zap.String("request_id", middleware.GetRequestID(c)))
-		internalError(c)
+		h.authError(c, "register", err)
 		return
 	}
 	created(c, resp)
@@ -56,7 +62,7 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		return
 	}
 	if err != nil {
-		internalError(c)
+		h.authError(c, "login", err)
 		return
 	}
 	ok(c, resp)
@@ -87,7 +93,7 @@ func (h *AuthHandler) VerifyEmail(c *gin.Context) {
 		badRequest(c, "invalid body")
 		return
 	}
-	resp, err := h.svc.VerifyEmail(c.Request.Context(), req.Email, req.Code)
+	resp, err := h.svc.VerifyEmail(c.Request.Context(), req.VerificationToken, req.Code)
 	if err == model.ErrValidation {
 		badRequest(c, "invalid code")
 		return
@@ -138,4 +144,15 @@ func (h *AuthHandler) Refresh(c *gin.Context) {
 		return
 	}
 	ok(c, tokens)
+}
+
+func (h *AuthHandler) authError(c *gin.Context, action string, err error) {
+	h.logger.Error(action+" failed", zap.Error(err), zap.String("request_id", middleware.GetRequestID(c)))
+	if errors.Is(err, model.ErrEmailUnavailable) {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": model.APIError{
+			Code: model.ErrEmailUnavailable.Error(), Message: "could not send verification code",
+		}})
+		return
+	}
+	internalError(c)
 }

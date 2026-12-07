@@ -33,11 +33,22 @@ describe("mock auth flow", () => {
     const pending = login({ email, password: "secreto123" });
     expect(pending.requires_verification).toBe(true);
 
-    const verified = verifyEmail({ email, code: "123456" });
+    const verified = verifyEmail({ verification_token: pending.verification_token ?? "", code: "123456" });
     expect(verified.requires_verification).toBeUndefined();
     expect(findUserByEmail(email)?.verified).toBe(true);
 
-    expect(() => verifyEmail({ email, code: "123" })).toThrow("invalid_code");
+    expect(() => verifyEmail({
+      verification_token: pending.verification_token ?? "",
+      code: "123456",
+    })).toThrow("invalid_code");
+
+    const signIn = login({ email, password: "secreto123" });
+    expect(signIn.tokens).toBeNull();
+    expect(signIn.verification_token).not.toBe(pending.verification_token);
+    expect(verifyEmail({
+      verification_token: signIn.verification_token ?? "",
+      code: "123456",
+    }).tokens?.access_token).toBeTruthy();
   });
 
   it("rejects a login for an unknown email", () => {

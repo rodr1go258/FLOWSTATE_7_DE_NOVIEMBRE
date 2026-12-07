@@ -5,13 +5,18 @@ let token = "";
 let last: Cypress.Response<any>;
 let goalId = "";
 
-Given("que inicié sesión en la API con {string} y {string}", (emailVar: string, passVar: string) => {
-  const email = Cypress.env(emailVar) || "rodrigozeballos521+fs1203f@gmail.com";
-  const password = Cypress.env(passVar) || "Flowstate2026!";
-  cy.request("POST", `${api()}/api/v1/auth/login`, { email, password }).then((r) => {
+Given("que tengo una sesión de la cuenta de prueba en la API", () => {
+  const refreshToken = Cypress.env("SMOKE_REFRESH_TOKEN");
+  if (!refreshToken) throw new Error("Configura CYPRESS_SMOKE_REFRESH_TOKEN con una sesión ya verificada.");
+  cy.request({
+    method: "POST",
+    url: `${api()}/api/v1/auth/refresh`,
+    body: { refresh_token: refreshToken },
+    log: false,
+  }).then((r) => {
     expect(r.status).to.eq(200);
-    token = r.body.access_token ?? r.body.tokens?.access_token ?? r.body.data?.access_token;
-    expect(token, "access token").to.be.a("string");
+    token = r.body.access_token;
+    expect(Boolean(token), "access token recibido").to.eq(true);
   });
 });
 

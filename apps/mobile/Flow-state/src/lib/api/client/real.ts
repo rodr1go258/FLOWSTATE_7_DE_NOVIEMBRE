@@ -26,7 +26,19 @@ function getApi(): AxiosInstance {
     api.interceptors.response.use(
       (res) => res,
       async (error) => {
-        if (error.response?.status === 401) {
+        const path = error.config?.url;
+        const status = error.response?.status;
+        if (path === '/auth/register' && status === 409) {
+          throw new Error('Este correo ya está registrado. Puedes iniciar sesión.');
+        }
+        if (path === '/auth/login' && status === 401) throw new Error('El correo o la contraseña son incorrectos.');
+        if (path === '/auth/verify-email' && status === 400) {
+          throw new Error('El código es incorrecto o venció. Vuelve a iniciar sesión para recibir otro.');
+        }
+        if ((path === '/auth/login' || path === '/auth/register') && status === 503) {
+          throw new Error('No se pudo enviar el código. Inténtalo más tarde.');
+        }
+        if (status === 401) {
           try {
             const raw = await SecureStore.getItemAsync(TOKEN_KEY);
             if (raw) {
@@ -57,22 +69,22 @@ export const realClient: ApiClient = {
 
   login: async (b) => {
     const { data } = await getApi().post<AuthResponse>('/auth/login', b);
-    await persist(data.tokens);
+    if (data.tokens) await persist(data.tokens);
     return data;
   },
   register: async (b) => {
     const { data } = await getApi().post<AuthResponse>('/auth/register', b);
-    await persist(data.tokens);
+    if (data.tokens) await persist(data.tokens);
     return data;
   },
   googleAuth: async (b) => {
     const { data } = await getApi().post<AuthResponse>('/auth/google', b);
-    await persist(data.tokens);
+    if (data.tokens) await persist(data.tokens);
     return data;
   },
   verifyEmail: async (b) => {
     const { data } = await getApi().post<AuthResponse>('/auth/verify-email', b);
-    await persist(data.tokens);
+    if (data.tokens) await persist(data.tokens);
     return data;
   },
   updateProfile: async (userId, body) => {

@@ -12,13 +12,13 @@ Característica: API de FlowState
     Cuando consulto GET "/api/v1/notes" sin token
     Entonces el código de respuesta es 401
 
-  Escenario: Login válido devuelve tokens y permite listar notas
-    Dado que inicié sesión en la API con "SMOKE_EMAIL" y "SMOKE_PASSWORD"
+  Escenario: Una sesión verificada permite listar notas
+    Dado que tengo una sesión de la cuenta de prueba en la API
     Cuando consulto GET "/api/v1/notes" con token
     Entonces el código de respuesta es 200
 
   Escenario: Crear una meta con progreso
-    Dado que inicié sesión en la API con "SMOKE_EMAIL" y "SMOKE_PASSWORD"
+    Dado que tengo una sesión de la cuenta de prueba en la API
     Cuando creo una meta "Meta BDD API" con objetivo 10
     Y registro progreso de 4 en la meta
     Entonces la meta tiene progreso 4

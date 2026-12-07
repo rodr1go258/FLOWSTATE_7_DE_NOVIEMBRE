@@ -7,20 +7,19 @@ import ShinyText from "@/components/ShinyText";
 import GradientText from "@/components/GradientText";
 
 export default function VerifyPage() {
-  const { pendingEmail, verify, loading, error, clearPending } = useAuth();
+  const { pendingEmail, verificationToken, verify, loading, error, clearPending } = useAuth();
   const [code, setCode] = useState("");
   const router = useRouter();
 
   useEffect(() => {
-    if (!pendingEmail) router.replace("/welcome");
-  }, [pendingEmail, router]);
+    if (!pendingEmail || !verificationToken) router.replace("/welcome");
+  }, [pendingEmail, verificationToken, router]);
 
-  if (!pendingEmail) return null;
+  if (!pendingEmail || !verificationToken) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!pendingEmail) return;
-    await verify({ email: pendingEmail, code });
+    await verify({ verification_token: verificationToken, code });
   };
 
   return (
@@ -81,8 +80,8 @@ export default function VerifyPage() {
             />
 
             {error && (
-              <div className="rounded-md border border-red/30 bg-red/10 px-3 py-2 font-mono text-xs text-red">
-                <span className="opacity-60">!</span> {error}
+              <div role="alert" className="rounded-md border border-red/30 bg-red/10 px-3 py-2 font-mono text-xs text-red">
+                <span className="opacity-60">!</span> {error === "invalid_code" ? "El código es incorrecto o venció. Puedes volver a iniciar sesión para recibir otro." : error}
               </div>
             )}
 

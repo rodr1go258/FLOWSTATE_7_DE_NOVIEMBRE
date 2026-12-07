@@ -6,7 +6,7 @@ Métricas: tiempos de respuesta (avg/p90/p95/p99), throughput (`http_reqs`/s) y 
 ```bash
 # instalar k6: https://grafana.com/docs/k6/latest/set-up/install-k6/
 export API_URL=http://localhost:8080   # o https://flowstate-api-sczg.onrender.com
-export SMOKE_EMAIL=...  SMOKE_PASSWORD=...
+export SMOKE_REFRESH_TOKEN=... # de una sesión de prueba ya verificada
 
 k6 run --summary-export=results/baseline.json performance/k6/baseline.js
 k6 run --summary-export=results/load.json     performance/k6/load.js
@@ -16,6 +16,6 @@ k6 run --summary-export=results/soak.json     performance/k6/soak.js
 k6 run --summary-export=results/volume.json   performance/k6/volume.js
 ```
 
-Notas: el login tiene rate limit; los scripts hacen un único login en `setup()`.
+Notas: el login tiene rate limit; los scripts renuevan la sesión de prueba con el refresh token.
 Contra Render (plan gratuito) la primera petición puede tardar ~50 s: calentar con
 `curl $API_URL/healthz` antes. No ejecutar estrés/pico contra producción sin avisar.

@@ -6,7 +6,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Screen, Text, Button } from '@/components/ui';
 import { catppuccin, spacing, radii, typography } from '@/theme/catppuccin';
@@ -15,15 +15,15 @@ import { useAuth } from '@/store/auth';
 const CODE_LENGTH = 6;
 
 export default function VerifyScreen() {
-  const { email } = useLocalSearchParams<{ email: string }>();
   const router = useRouter();
   const [code, setCode] = useState('');
   const inputRef = useRef<TextInput>(null);
-  const { verify, loading, error, setError } = useAuth();
+  const { verify, loading, error, setError, pendingEmail, verificationToken, clearPending } = useAuth();
 
   useEffect(() => {
-    inputRef.current?.focus();
-  }, []);
+    if (!pendingEmail || !verificationToken) router.replace("/(auth)/welcome");
+    else inputRef.current?.focus();
+  }, [pendingEmail, verificationToken, router]);
 
   async function submit(digits: string) {
     Haptics.selectionAsync();
@@ -32,7 +32,7 @@ export default function VerifyScreen() {
       return;
     }
     setError(null);
-    await verify({ email, code: digits });
+    if (verificationToken && !loading) await verify({ verification_token: verificationToken, code: digits });
   }
 
   const boxes = Array.from({ length: CODE_LENGTH }, (_, i) => code[i] ?? '');
@@ -48,7 +48,7 @@ export default function VerifyScreen() {
             Verifica tu correo
           </Text>
           <Text variant="body" color="subtext0" align="center">
-            Ingresa el código de 6 dígitos enviado a {email}
+            Ingresa el código de 6 dígitos enviado a {pendingEmail}
           </Text>
         </View>
 
@@ -95,7 +95,7 @@ export default function VerifyScreen() {
           Verificar
         </Button>
 
-        <Button variant="ghost" size="sm" onPress={() => router.back()}>
+        <Button variant="ghost" size="sm" onPress={() => { clearPending(); router.back(); }}>
           Volver
         </Button>
       </KeyboardAvoidingView>

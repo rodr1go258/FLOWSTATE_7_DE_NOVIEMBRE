@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -56,13 +57,17 @@ var (
 // fakeMailer captures the verification code instead of sending an email so the
 // tests can complete the verification flow deterministically.
 type fakeMailer struct {
-	mu    sync.Mutex
-	codes map[string]string
+	mu          sync.Mutex
+	codes       map[string]string
+	rejectEmail string
 }
 
 func (m *fakeMailer) SendVerificationCode(to, code string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if to == m.rejectEmail {
+		return errors.New("test mailer unavailable")
+	}
 	m.codes[to] = code
 	return nil
 }
@@ -73,11 +78,7 @@ func (m *fakeMailer) codeFor(email string) string {
 	return m.codes[email]
 }
 
-type authResponse struct {
-	User                 *model.User      `json:"user"`
-	Tokens               *model.TokenPair `json:"tokens"`
-	RequiresVerification bool             `json:"requires_verification"`
-}
+type authResponse = model.AuthResponse
 
 type errorEnvelope struct {
 	Error model.APIError `json:"error"`
@@ -227,19 +228,19 @@ func seedFixtures(ctx context.Context) error {
 	authSvc := service.NewAuthService(userRepo, verificationRepo, mail, testJWTSecret, 15*time.Minute, 168*time.Hour, "")
 
 	var err error
-	alice, aliceToken, err = seedUser(ctx, userRepo, authSvc, "alice")
+	alice, aliceToken, err = seedUser(ctx, userRepo, authSvc, mail, "alice")
 	if err != nil {
 		return err
 	}
-	bob, bobToken, err = seedUser(ctx, userRepo, authSvc, "bob")
+	bob, bobToken, err = seedUser(ctx, userRepo, authSvc, mail, "bob")
 	if err != nil {
 		return err
 	}
-	carol, carolToken, err = seedUser(ctx, userRepo, authSvc, "carol")
+	carol, carolToken, err = seedUser(ctx, userRepo, authSvc, mail, "carol")
 	return err
 }
 
-func seedUser(ctx context.Context, userRepo repository.UserRepository, authSvc *service.AuthService, name string) (model.User, string, error) {
+func seedUser(ctx context.Context, userRepo repository.UserRepository, authSvc *service.AuthService, mail *fakeMailer, name string) (model.User, string, error) {
 	hash, err := bcrypt.GenerateFromPassword([]byte(testPassword), 10)
 	if err != nil {
 		return model.User{}, "", err
@@ -257,6 +258,10 @@ func seedUser(ctx context.Context, userRepo repository.UserRepository, authSvc *
 	resp, err := authSvc.Login(ctx, model.LoginRequest{Email: email, Password: testPassword})
 	if err != nil {
 		return model.User{}, "", fmt.Errorf("login fixture %s: %w", name, err)
+	}
+	resp, err = authSvc.VerifyEmail(ctx, resp.VerificationToken, mail.codeFor(email))
+	if err != nil {
+		return model.User{}, "", fmt.Errorf("verify fixture %s: %w", name, err)
 	}
 	if resp.Tokens == nil {
 		return model.User{}, "", fmt.Errorf("fixture %s has no tokens", name)
@@ -389,7 +394,7 @@ func TestRegisterSendsVerificationCode(t *testing.T) {
 	expectStatus(t, recorder, http.StatusCreated)
 
 	body := decode[authResponse](t, recorder)
-	if !body.RequiresVerification {
+	if !body.RequiresVerification || body.VerificationToken == "" {
 		t.Fatal("expected requires_verification=true")
 	}
 	if body.Tokens != nil {
@@ -404,20 +409,38 @@ func TestRegisterSendsVerificationCode(t *testing.T) {
 	}
 
 	duplicate := doJSON(t, http.MethodPost, "/api/v1/auth/register", map[string]string{
-		"email":    email,
+		"email":    strings.ToUpper(email),
 		"password": testPassword,
 		"name":     "Duplicado",
 	}, "")
 	expectStatus(t, duplicate, http.StatusConflict)
 }
 
+func TestRegistrationCanRetryAfterMailFailure(t *testing.T) {
+	email := unique("mail-retry") + "@integration.flowstate.test"
+	body := map[string]string{"email": email, "password": testPassword, "name": "Reintento"}
+	testMail.mu.Lock()
+	testMail.rejectEmail = email
+	testMail.mu.Unlock()
+	failed := doJSON(t, http.MethodPost, "/api/v1/auth/register", body, "")
+	testMail.mu.Lock()
+	testMail.rejectEmail = ""
+	testMail.mu.Unlock()
+
+	expectStatus(t, failed, http.StatusServiceUnavailable)
+	expectErrorCode(t, failed, model.ErrEmailUnavailable.Error())
+	expectStatus(t, doJSON(t, http.MethodPost, "/api/v1/auth/register", body, ""), http.StatusCreated)
+}
+
 func TestVerifyEmailRejectsWrongCodeAndAcceptsCorrectCode(t *testing.T) {
 	email := unique("verify") + "@integration.flowstate.test"
-	expectStatus(t, doJSON(t, http.MethodPost, "/api/v1/auth/register", map[string]string{
+	registration := doJSON(t, http.MethodPost, "/api/v1/auth/register", map[string]string{
 		"email":    email,
-		"password": testPassword,
+		"password": "Aa1!xyz",
 		"name":     "Verificación",
-	}, ""), http.StatusCreated)
+	}, "")
+	expectStatus(t, registration, http.StatusCreated)
+	challenge := decode[authResponse](t, registration).VerificationToken
 
 	code := testMail.codeFor(email)
 	wrong := "000000"
@@ -426,15 +449,15 @@ func TestVerifyEmailRejectsWrongCodeAndAcceptsCorrectCode(t *testing.T) {
 	}
 
 	bad := doJSON(t, http.MethodPost, "/api/v1/auth/verify-email", map[string]string{
-		"email": email,
-		"code":  wrong,
+		"verification_token": challenge,
+		"code":               wrong,
 	}, "")
 	expectStatus(t, bad, http.StatusBadRequest)
 	expectErrorCode(t, bad, model.ErrValidation.Error())
 
 	good := doJSON(t, http.MethodPost, "/api/v1/auth/verify-email", map[string]string{
-		"email": email,
-		"code":  code,
+		"verification_token": challenge,
+		"code":               code,
 	}, "")
 	expectStatus(t, good, http.StatusOK)
 	body := decode[authResponse](t, good)
@@ -463,18 +486,63 @@ func TestLoginFlow(t *testing.T) {
 		t.Fatal("expected verification to be required for an unverified user")
 	}
 
-	login := doJSON(t, http.MethodPost, "/api/v1/auth/login", map[string]string{
-		"email":    alice.Email,
-		"password": testPassword,
-	}, "")
-	expectStatus(t, login, http.StatusOK)
-	body := decode[authResponse](t, login)
+	login := beginLogin(t, alice.Email)
+	if !login.RequiresVerification || login.VerificationToken == "" || login.Tokens != nil {
+		t.Fatal("expected a challenge without session tokens")
+	}
+	code := testMail.codeFor(alice.Email)
+	expectStatus(t, doJSON(t, http.MethodPost, "/api/v1/auth/verify-email",
+		map[string]string{"email": alice.Email, "code": code}, ""), http.StatusBadRequest)
+	expectStatus(t, doJSON(t, http.MethodGet, "/api/v1/auth/me", nil, login.VerificationToken), http.StatusUnauthorized)
+
+	response := finishLogin(t, login.VerificationToken, code)
+	expectStatus(t, response, http.StatusOK)
+	body := decode[authResponse](t, response)
 	if body.Tokens == nil || body.Tokens.RefreshToken == "" {
 		t.Fatal("expected both access and refresh tokens")
 	}
 	if body.User == nil || body.User.ID != alice.ID {
 		t.Fatalf("expected alice, got %+v", body.User)
 	}
+	expectStatus(t, finishLogin(t, login.VerificationToken, code), http.StatusBadRequest)
+}
+
+func beginLogin(t *testing.T, email string) authResponse {
+	t.Helper()
+	recorder := doJSON(t, http.MethodPost, "/api/v1/auth/login",
+		map[string]string{"email": email, "password": testPassword}, "")
+	expectStatus(t, recorder, http.StatusOK)
+	return decode[authResponse](t, recorder)
+}
+
+func finishLogin(t *testing.T, challenge, code string) *httptest.ResponseRecorder {
+	t.Helper()
+	return doJSON(t, http.MethodPost, "/api/v1/auth/verify-email",
+		map[string]string{"verification_token": challenge, "code": code}, "")
+}
+
+func TestLoginReplacesChallengeAndLimitsCodeAttempts(t *testing.T) {
+	first := beginLogin(t, alice.Email)
+	firstCode := testMail.codeFor(alice.Email)
+	second := beginLogin(t, alice.Email)
+	code := testMail.codeFor(alice.Email)
+	expectStatus(t, finishLogin(t, first.VerificationToken, firstCode), http.StatusBadRequest)
+	wrong := "000000"
+	if code == wrong {
+		wrong = "111111"
+	}
+	for i := 0; i < 5; i++ {
+		expectStatus(t, finishLogin(t, second.VerificationToken, wrong), http.StatusBadRequest)
+	}
+	expectStatus(t, finishLogin(t, second.VerificationToken, code), http.StatusBadRequest)
+}
+
+func TestRegisterRejectsWeakPassword(t *testing.T) {
+	expectStatus(t, doJSON(t, http.MethodPost, "/api/v1/auth/register", map[string]string{
+		"email":    unique("weak") + "@integration.flowstate.test",
+		"password": "weakpassword",
+		"name":     "Contraseña débil",
+	}, ""), http.StatusBadRequest)
 }
 
 func TestLoginRejectsInvalidCredentials(t *testing.T) {
@@ -515,12 +583,10 @@ func TestMeReturnsAuthenticatedUser(t *testing.T) {
 }
 
 func TestRefreshAndLogout(t *testing.T) {
-	login := doJSON(t, http.MethodPost, "/api/v1/auth/login", map[string]string{
-		"email":    bob.Email,
-		"password": testPassword,
-	}, "")
-	expectStatus(t, login, http.StatusOK)
-	tokens := decode[authResponse](t, login).Tokens
+	login := beginLogin(t, bob.Email)
+	verified := finishLogin(t, login.VerificationToken, testMail.codeFor(bob.Email))
+	expectStatus(t, verified, http.StatusOK)
+	tokens := decode[authResponse](t, verified).Tokens
 
 	refreshed := doJSON(t, http.MethodPost, "/api/v1/auth/refresh", map[string]string{
 		"refresh_token": tokens.RefreshToken,

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"strings"
 	"testing"
 
 	"flowstate/api/internal/model"
@@ -27,9 +28,28 @@ func TestVerifyEmailRejectsMalformedCodeBeforeRepoLookup(t *testing.T) {
 	svc := &AuthService{}
 
 	for _, code := range []string{"", "12345", "1234567", "abcdef", "12a456"} {
-		_, err := svc.VerifyEmail(nil, "user@example.com", code)
+		_, err := svc.VerifyEmail(nil, "b7a147f7-ba9c-4cf7-95f1-005c5cfcd570", code)
 		if err != model.ErrValidation {
 			t.Fatalf("code %q: expected ErrValidation, got %v", code, err)
+		}
+	}
+}
+
+func TestRegistrationPasswordRequirements(t *testing.T) {
+	cases := map[string]bool{
+		"Aa1!xyz":                        true,
+		"Áñ١¿xyz":                        true,
+		"Aa1!xy":                         false,
+		"aa1!xyz":                        false,
+		"AA1!XYZ":                        false,
+		"AaA!xyz":                        false,
+		"Aa1 xyz":                        false,
+		"Aa1!" + strings.Repeat("x", 68): true,
+		"Aa1!" + strings.Repeat("ñ", 35): false,
+	}
+	for password, want := range cases {
+		if got := validRegistrationPassword(password); got != want {
+			t.Errorf("validRegistrationPassword(%q) = %t, want %t", password, got, want)
 		}
 	}
 }

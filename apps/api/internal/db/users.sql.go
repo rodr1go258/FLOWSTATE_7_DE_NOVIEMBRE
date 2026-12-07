@@ -11,7 +11,7 @@ import (
 )
 
 const checkEmailExists = `-- name: CheckEmailExists :one
-SELECT EXISTS(SELECT 1 FROM users WHERE email = $1) AS exists
+SELECT EXISTS(SELECT 1 FROM users WHERE lower(email) = lower($1)) AS exists
 `
 
 func (q *Queries) CheckEmailExists(ctx context.Context, dollar_1 string) (bool, error) {
@@ -87,7 +87,8 @@ func (q *Queries) DeleteUser(ctx context.Context, dollar_1 string) error {
 
 const getUserByEmail = `-- name: GetUserByEmail :one
 SELECT id, email, name, COALESCE(handle, '') AS handle, COALESCE(avatar_url, '') AS avatar_url, role, COALESCE(password_hash, '') AS password_hash, verified, created_at
-FROM users WHERE email = $1
+FROM users WHERE lower(email) = lower($1)
+ORDER BY (email = $1) DESC, created_at, id LIMIT 1
 `
 
 type GetUserByEmailRow struct {

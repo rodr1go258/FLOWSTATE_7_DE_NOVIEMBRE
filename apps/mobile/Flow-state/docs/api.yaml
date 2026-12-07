@@ -23,7 +23,7 @@ paths:
   /auth/login:
     post:
       operationId: login
-      summary: Email + password login
+      summary: Check the password and send a one-time sign-in code
       requestBody:
         required: true
         content:
@@ -32,13 +32,15 @@ paths:
               $ref: '#/components/schemas/LoginRequest'
       responses:
         '200':
-          description: Tokens + user
+          description: Email challenge sent; session tokens are issued after verification
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
         '401':
           description: Invalid credentials
+        '503':
+          description: Could not send verification code
   /auth/register:
     post:
       operationId: register
@@ -51,11 +53,15 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: User created
+          description: User created and email challenge sent
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/AuthResponse'
+        '409':
+          description: Email already registered
+        '503':
+          description: Could not send verification code
   /auth/google:
     post:
       operationId: googleAuth
@@ -76,7 +82,7 @@ paths:
   /auth/verify-email:
     post:
       operationId: verifyEmail
-      summary: Verify email code
+      summary: Verify the email challenge and open a session
       requestBody:
         required: true
         content:
@@ -618,7 +624,7 @@ components:
       required: [email, password, name]
       properties:
         email: { type: string, format: email }
-        password: { type: string, minLength: 8 }
+        password: { type: string, minLength: 7, description: 'Requires uppercase and lowercase letters plus a digit and a symbol.' }
         name: { type: string }
     GoogleAuthRequest:
       type: object
@@ -627,9 +633,9 @@ components:
         id_token: { type: string }
     VerifyEmailRequest:
       type: object
-      required: [email, code]
+      required: [verification_token, code]
       properties:
-        email: { type: string }
+        verification_token: { type: string, format: uuid }
         code: { type: string, pattern: '^[0-9]{6}$' }
     RefreshRequest:
       type: object
@@ -648,7 +654,11 @@ components:
       required: [user, tokens]
       properties:
         user: { $ref: '#/components/schemas/User' }
-        tokens: { $ref: '#/components/schemas/TokenPair' }
+        tokens:
+          oneOf:
+            - $ref: '#/components/schemas/TokenPair'
+            - type: 'null'
+        verification_token: { type: string, format: uuid }
         requires_verification: { type: boolean }
     UpdateProfileRequest:
       type: object
