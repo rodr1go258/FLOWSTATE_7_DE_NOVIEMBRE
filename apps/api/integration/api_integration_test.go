@@ -23,6 +23,7 @@ import (
 	"flowstate/api/internal/db"
 	"flowstate/api/internal/handler"
 	"flowstate/api/internal/model"
+	"flowstate/api/internal/platform/postgres"
 	"flowstate/api/internal/repository"
 	"flowstate/api/internal/service"
 
@@ -120,6 +121,11 @@ func TestMain(m *testing.M) {
 	if err := applyMigrations(ctx, testPool); err != nil {
 		fatalf("apply migrations: %v", err)
 	}
+	for range 2 {
+		if err := postgres.EnsureTeamInvitations(ctx, testPool); err != nil {
+			fatalf("apply team invitation migration: %v", err)
+		}
+	}
 
 	if err := buildTestRouter(); err != nil {
 		fatalf("build test router: %v", err)
@@ -186,16 +192,16 @@ func buildTestRouter() error {
 	verificationRepo := repository.NewVerificationRepository(testPool)
 	testMail = &fakeMailer{codes: make(map[string]string)}
 
-	teamRepo := repository.NewTeamRepository(queries)
+	teamRepo := repository.NewTeamRepository(queries, testPool)
 	noteRepo := repository.NewNoteRepository(queries)
 	goalRepo := repository.NewGoalRepository(queries)
-	taskRepo := repository.NewTaskRepository(queries)
-	testNotifRepo = repository.NewNotificationRepository(queries)
+	taskRepo := repository.NewTaskRepository(queries, testPool)
+	testNotifRepo = repository.NewNotificationRepository(queries, testPool)
 	graphRepo := repository.NewGraphRepository(testPool)
 
 	authSvc := service.NewAuthService(userRepo, verificationRepo, testMail, testJWTSecret, 15*time.Minute, 168*time.Hour, "")
 	noteSvc := service.NewNoteService(noteRepo, teamRepo)
-	teamSvc := service.NewTeamService(teamRepo, userRepo)
+	teamSvc := service.NewTeamService(teamRepo, userRepo, testJWTSecret)
 	goalSvc := service.NewGoalService(goalRepo)
 	taskSvc := service.NewTaskService(taskRepo)
 	notifSvc := service.NewNotificationService(testNotifRepo)
@@ -759,9 +765,26 @@ func TestTeamsMembershipAndInvitations(t *testing.T) {
 		"role":  "member",
 	}, aliceToken)
 	expectStatus(t, invite, http.StatusCreated)
-	invited := decode[model.TeamMember](t, invite)
-	if invited.UserID != bob.ID || invited.Email != bob.Email {
-		t.Fatalf("unexpected invited member: %+v", invited)
+	invited := decode[model.TeamInvitation](t, invite)
+	if invited.UserID != bob.ID || invited.TeamID != team.ID || invited.Status != model.InvitationPending {
+		t.Fatalf("unexpected invitation: %+v", invited)
+	}
+	memberList := doJSON(t, http.MethodGet, "/api/v1/teams/"+team.ID+"/members", nil, aliceToken)
+	expectStatus(t, memberList, http.StatusOK)
+	if len(decode[[]model.TeamMember](t, memberList)) != 1 {
+		t.Fatal("invitation must not create a membership before acceptance")
+	}
+	bobTeams := doJSON(t, http.MethodGet, "/api/v1/teams", nil, bobToken)
+	expectStatus(t, bobTeams, http.StatusOK)
+	if containsTeam(decode[[]model.Team](t, bobTeams), team.ID) {
+		t.Fatal("pending invitation must not appear among the recipient's teams")
+	}
+	retryInvite := doJSON(t, http.MethodPost, "/api/v1/teams/"+team.ID+"/members", map[string]string{
+		"email": bob.Email, "role": "member",
+	}, aliceToken)
+	expectStatus(t, retryInvite, http.StatusCreated)
+	if decode[model.TeamInvitation](t, retryInvite).ID != invited.ID {
+		t.Fatal("repeated invitation must reuse the pending invitation")
 	}
 
 	unknown := doJSON(t, http.MethodPost, "/api/v1/teams/"+team.ID+"/members", map[string]string{
@@ -770,15 +793,93 @@ func TestTeamsMembershipAndInvitations(t *testing.T) {
 	}, aliceToken)
 	expectStatus(t, unknown, http.StatusNotFound)
 
-	join := doJSON(t, http.MethodPost, "/api/v1/teams/"+team.ID+"/join", map[string]string{
-		"token": "invite-token",
-	}, carolToken)
-	expectStatus(t, join, http.StatusCreated)
+	inbox := doJSON(t, http.MethodGet, "/api/v1/notifications", nil, bobToken)
+	expectStatus(t, inbox, http.StatusOK)
+	inviteCount := 0
+	for _, item := range decode[[]model.Notification](t, inbox) {
+		if item.Type == "invitation" && strings.Contains(item.Body, team.Name) && !item.Read {
+			inviteCount++
+			if item.Invitation == nil || item.Invitation.ID != invited.ID || item.Invitation.Status != model.InvitationPending {
+				t.Fatalf("missing pending action in the inbox: %+v", item)
+			}
+		}
+	}
+	if inviteCount != 1 {
+		t.Fatalf("expected one unread invitation, got %d", inviteCount)
+	}
+	responsePath := "/api/v1/notifications/" + invited.ID + "/invitation"
+	accept := map[string]string{"decision": "accepted"}
+	expectStatus(t, doJSON(t, http.MethodPatch, responsePath, accept, carolToken), http.StatusNotFound)
+	expectStatus(t, doJSON(t, http.MethodPatch, responsePath, accept, bobToken), http.StatusNoContent)
+	expectStatus(t, doJSON(t, http.MethodPatch, responsePath, accept, bobToken), http.StatusNoContent)
+	expectStatus(t, doJSON(t, http.MethodPatch, responsePath, map[string]string{"decision": "rejected"}, bobToken), http.StatusConflict)
+	inbox = doJSON(t, http.MethodGet, "/api/v1/notifications", nil, bobToken)
+	expectStatus(t, inbox, http.StatusOK)
+	accepted := findNotification(decode[[]model.Notification](t, inbox), invited.ID)
+	if accepted == nil || !accepted.Read || accepted.Invitation == nil || accepted.Invitation.Status != model.InvitationAccepted {
+		t.Fatalf("accepted invitation must be saved and read: %+v", accepted)
+	}
+
+	codePath := "/api/v1/teams/" + team.ID + "/join-code"
+	expectStatus(t, doJSON(t, http.MethodGet, codePath, nil, bobToken), http.StatusForbidden)
+	code := doJSON(t, http.MethodGet, codePath, nil, aliceToken)
+	expectStatus(t, code, http.StatusOK)
+	validToken := decode[map[string]string](t, code)["token"]
+	joinPath := "/api/v1/teams/" + team.ID + "/join"
+	expectStatus(t, doJSON(t, http.MethodPost, joinPath, map[string]string{"token": "invalid"}, carolToken), http.StatusForbidden)
+	for _, actor := range []string{carolToken, aliceToken} {
+		join := doJSON(t, http.MethodPost, joinPath, map[string]string{"token": validToken}, actor)
+		expectStatus(t, join, http.StatusCreated)
+		if actor == aliceToken && decode[model.TeamMember](t, join).Role != "owner" {
+			t.Fatal("joining again must preserve the owner's role")
+		}
+	}
 
 	finalMembers := doJSON(t, http.MethodGet, "/api/v1/teams/"+team.ID+"/members", nil, aliceToken)
 	expectStatus(t, finalMembers, http.StatusOK)
 	if len(decode[[]model.TeamMember](t, finalMembers)) != 3 {
 		t.Fatal("expected three team members after invitation and join")
+	}
+}
+
+func TestRejectInvitationAndJoinByCode(t *testing.T) {
+	team := createTeam(t, aliceToken, unique("Equipo Rechazo"))
+	invitePath := "/api/v1/teams/" + team.ID + "/members"
+	invite := func() model.TeamInvitation {
+		response := doJSON(t, http.MethodPost, invitePath, map[string]string{"email": carol.Email, "role": "mentor"}, aliceToken)
+		expectStatus(t, response, http.StatusCreated)
+		return decode[model.TeamInvitation](t, response)
+	}
+	first := invite()
+	rejectPath := "/api/v1/notifications/" + first.ID + "/invitation"
+	for range 2 {
+		expectStatus(t, doJSON(t, http.MethodPatch, rejectPath, map[string]string{"decision": "rejected"}, carolToken), http.StatusNoContent)
+	}
+	teams := doJSON(t, http.MethodGet, "/api/v1/teams", nil, carolToken)
+	expectStatus(t, teams, http.StatusOK)
+	if containsTeam(decode[[]model.Team](t, teams), team.ID) {
+		t.Fatal("rejecting an invitation must not grant membership")
+	}
+	second := invite()
+	if second.ID == first.ID || second.Status != model.InvitationPending {
+		t.Fatal("an invitation after rejection must be a new pending invitation")
+	}
+	code := doJSON(t, http.MethodGet, "/api/v1/teams/"+team.ID+"/join-code", nil, aliceToken)
+	expectStatus(t, code, http.StatusOK)
+	joined := doJSON(t, http.MethodPost, "/api/v1/teams/"+team.ID+"/join", map[string]string{
+		"token": decode[map[string]string](t, code)["token"],
+	}, carolToken)
+	expectStatus(t, joined, http.StatusCreated)
+	if decode[model.TeamMember](t, joined).Role != "member" {
+		t.Fatal("joining by code must not inherit a pending mentor role")
+	}
+	inbox := doJSON(t, http.MethodGet, "/api/v1/notifications", nil, carolToken)
+	expectStatus(t, inbox, http.StatusOK)
+	notifs := decode[[]model.Notification](t, inbox)
+	rejected, closed := findNotification(notifs, first.ID), findNotification(notifs, second.ID)
+	if rejected == nil || rejected.Invitation == nil || rejected.Invitation.Status != model.InvitationRejected ||
+		closed == nil || closed.Invitation == nil || closed.Invitation.Status != model.InvitationJoinedByCode {
+		t.Fatalf("unexpected invitation history after rejecting and joining by code: %+v %+v", rejected, closed)
 	}
 }
 
@@ -789,8 +890,10 @@ func TestShareNoteToTeam(t *testing.T) {
 	before := doJSON(t, http.MethodGet, "/api/v1/notes/"+note.ID, nil, bobToken)
 	expectStatus(t, before, http.StatusNotFound)
 
+	code := doJSON(t, http.MethodGet, "/api/v1/teams/"+team.ID+"/join-code", nil, aliceToken)
+	expectStatus(t, code, http.StatusOK)
 	expectStatus(t, doJSON(t, http.MethodPost, "/api/v1/teams/"+team.ID+"/join", map[string]string{
-		"token": "invite-token",
+		"token": decode[map[string]string](t, code)["token"],
 	}, bobToken), http.StatusCreated)
 
 	share := doJSON(t, http.MethodPost, "/api/v1/notes/"+note.ID+"/share", map[string]string{
@@ -953,6 +1056,41 @@ func TestGraphReturnsNotesAndEdges(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected an edge from source to target, got %+v", graph.Edges)
+	}
+}
+
+func TestConcurrentTaskCompletionCreatesOneNotification(t *testing.T) {
+	title := unique("Tarea del buzón")
+	created := doJSON(t, http.MethodPost, "/api/v1/tasks", map[string]string{"title": title}, aliceToken)
+	expectStatus(t, created, http.StatusCreated)
+	task := decode[model.Task](t, created)
+	path := "/api/v1/tasks/" + task.ID
+	var updates sync.WaitGroup
+	for range 2 {
+		updates.Add(1)
+		go func() {
+			defer updates.Done()
+			result := doJSON(t, http.MethodPatch, path, map[string]string{"status": "done"}, aliceToken)
+			expectStatus(t, result, http.StatusOK)
+		}()
+	}
+	updates.Wait()
+	for _, actor := range []string{aliceToken, bobToken} {
+		list := doJSON(t, http.MethodGet, "/api/v1/notifications", nil, actor)
+		expectStatus(t, list, http.StatusOK)
+		count := 0
+		for _, item := range decode[[]model.Notification](t, list) {
+			if item.Type == "task" && item.Body == title && !item.Read {
+				count++
+			}
+		}
+		want := 0
+		if actor == aliceToken {
+			want = 1
+		}
+		if count != want {
+			t.Fatalf("expected %d unread completion notifications, got %d", want, count)
+		}
 	}
 }
 

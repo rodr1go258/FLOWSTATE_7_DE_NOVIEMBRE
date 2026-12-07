@@ -146,10 +146,10 @@ test.describe("conocimiento y notas", () => {
     await expect(page.getByLabel("título de la nota")).toHaveValue("otras notas");
 
     await page.getByRole("button", { name: "preview", exact: true }).click();
-    await expect(page.getByText("[[grafo de conocimiento]]").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "grafo de conocimiento", exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "edit", exact: true }).click();
-    await expect(page.getByPlaceholder(/escribe markdown/)).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "Contenido de la nota" })).toBeVisible();
   });
 
   test("el detalle de una nota muestra su contenido y vuelve al grafo", async ({ page }) => {

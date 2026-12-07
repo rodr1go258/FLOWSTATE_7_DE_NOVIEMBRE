@@ -60,7 +60,7 @@ When("voy a la sección {string}", (path: string) => {
 When("creo una nota con título {string} y contenido {string}", (title: string, body: string) => {
   cy.contains("button", "+ nueva", { timeout: 20000 }).should("be.visible").click();
   typeInto('[aria-label="título de la nota"]', title);
-  typeInto('textarea[placeholder*="escribe markdown"]', body);
+  typeInto('textarea[aria-label="Contenido de la nota"]', body);
   cy.contains("button", "⌘S").click();
 });
 
@@ -92,6 +92,7 @@ Then("la nota {string} aparece guardada", (title: string) => {
   });
 });
 
-Then("veo el miembro {string} en el equipo", (email: string) => {
-  cy.contains(email, { timeout: 15000 }).should("be.visible");
+Then("la invitación queda pendiente y no veo el correo {string} entre los miembros", (email: string) => {
+  cy.contains("Invitación pendiente", { timeout: 15000 }).should("be.visible");
+  cy.contains(email).should("not.exist");
 });

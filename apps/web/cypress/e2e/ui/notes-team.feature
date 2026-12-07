@@ -16,4 +16,4 @@ Característica: Conocimiento y equipos
     Cuando voy a la sección "/team"
     Y creo el equipo "Equipo BDD"
     Y invito al miembro "miembro.bdd@flowstate.app" como mentor
-    Entonces veo el miembro "miembro.bdd@flowstate.app" en el equipo
+    Entonces la invitación queda pendiente y no veo el correo "miembro.bdd@flowstate.app" entre los miembros
