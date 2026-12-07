@@ -127,7 +127,7 @@ El pipeline `.github/workflows/pipeline.yml`:
   Cloudflare + smoke test.
 - `workflow_dispatch` → `deploy`, `destroy` o `tests-only`.
 
-El estado de Terraform se conserva como artefacto `tfstate`, y `destroy` elimina
+El estado de Terraform se conserva cifrado en el artefacto `tfstate-encrypted`, y `destroy` elimina
 la VM, la red, la IP pública y el registro DNS.
 
 Requisitos de configuración (secretos y variables) y el detalle de cada job

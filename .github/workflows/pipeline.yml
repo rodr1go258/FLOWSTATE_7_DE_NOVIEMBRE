@@ -24,8 +24,8 @@ on:
           - tests-only
 
 concurrency:
-  group: flowstate-${{ github.ref }}-${{ github.event.inputs.action || 'auto' }}
-  cancel-in-progress: true
+  group: flowstate-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
@@ -225,24 +225,16 @@ jobs:
     needs: [unit-tests, integration-tests, e2e-tests, infra-lint]
     if: |
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.action == 'deploy')
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Validar dominio público
-        shell: bash
-        run: |
-          if [ -z "${{ vars.DOMAIN_NAME }}" ]; then
-            echo "::error::Falta la variable DOMAIN_NAME (Settings → Variables → Actions)."
-            exit 1
-          fi
+      - name: Configurar QEMU (multi-arquitectura ARM/AMD)
+        uses: docker/setup-qemu-action@v3
 
       - name: Configurar Docker Buildx
         uses: docker/setup-buildx-action@v3
-
-      - name: Configurar QEMU (multi-arquitectura ARM/AMD)
-        uses: docker/setup-qemu-action@v3
 
       - name: Login en Docker Hub
         uses: docker/login-action@v3
@@ -268,7 +260,7 @@ jobs:
           platforms: linux/amd64,linux/arm64
           build-args: |
             NEXT_PUBLIC_USE_REAL_API=true
-            NEXT_PUBLIC_API_URL=https://${{ vars.DOMAIN_NAME }}/api/v1
+            NEXT_PUBLIC_API_URL=/api/v1
           tags: |
             ${{ secrets.DOCKERHUB_USERNAME }}/flowstate-web:latest
             ${{ secrets.DOCKERHUB_USERNAME }}/flowstate-web:${{ github.sha }}
@@ -282,7 +274,7 @@ jobs:
     needs: build-push
     if: |
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy')
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.action == 'deploy')
     environment: production
     env:
       TF_IN_AUTOMATION: "true"
@@ -303,7 +295,7 @@ jobs:
       TF_VAR_vnc_allowed_cidr: ${{ vars.VNC_ALLOWED_CIDR || '0.0.0.0/0' }}
       # Variables para Ansible
       FLOWSTATE_REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
-      FLOWSTATE_REPO_VERSION: ${{ github.ref_name }}
+      FLOWSTATE_REPO_VERSION: ${{ github.sha }}
       FLOWSTATE_DOMAIN: ${{ vars.DOMAIN_NAME }}
       FLOWSTATE_DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
       FLOWSTATE_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
@@ -325,14 +317,15 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.9.8"
+          terraform_wrapper: false
 
       - name: Recuperar estado Terraform previo (si existe)
         uses: dawidd6/action-download-artifact@v6
-        continue-on-error: true
         with:
-          name: tfstate
-          path: infra/terraform
+          name: tfstate-encrypted
+          path: ${{ runner.temp }}/tfstate
           workflow: pipeline.yml
+          branch: main
           search_artifacts: true
           # Acepta artefactos de runs fallidos para no perder el estado si un
           # deploy anterior quedó a medias (Terraform ya creó recursos).
@@ -341,6 +334,8 @@ jobs:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Validar secretos de despliegue
+        env:
+          TERRAFORM_STATE_PASSPHRASE: ${{ secrets.TERRAFORM_STATE_PASSPHRASE }}
         shell: bash
         run: |
           set -euo pipefail
@@ -353,6 +348,17 @@ jobs:
           : "${TF_VAR_cloudflare_api_token:?Falta secrets.CLOUDFLARE_API_TOKEN}"
           : "${FLOWSTATE_JWT_SECRET:?Falta secrets.JWT_SECRET}"
           : "${FLOWSTATE_POSTGRES_PASSWORD:?Falta secrets.POSTGRES_PASSWORD}"
+          : "${FLOWSTATE_VNC_PASSWORD:?Falta secrets.VNC_PASSWORD}"
+          : "${TERRAFORM_STATE_PASSPHRASE:?Falta secrets.TERRAFORM_STATE_PASSPHRASE}"
+
+      - name: Descifrar estado Terraform previo
+        env:
+          TERRAFORM_STATE_PASSPHRASE: ${{ secrets.TERRAFORM_STATE_PASSPHRASE }}
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/tfstate/terraform.tfstate.gpg" ]; then
+            bash infra/terraform/state-artifact.sh restore
+          fi
 
       - name: Terraform fmt
         working-directory: infra/terraform
@@ -367,8 +373,25 @@ jobs:
         run: terraform validate
 
       - name: Terraform apply
+        id: terraform_apply
         working-directory: infra/terraform
         run: terraform apply -auto-approve -input=false
+
+      - name: Cifrar estado Terraform
+        id: encrypt_state
+        if: always() && steps.terraform_apply.outcome != 'skipped' && hashFiles('infra/terraform/terraform.tfstate') != ''
+        env:
+          TERRAFORM_STATE_PASSPHRASE: ${{ secrets.TERRAFORM_STATE_PASSPHRASE }}
+        run: bash infra/terraform/state-artifact.sh save
+
+      - name: Subir estado Terraform cifrado
+        if: always() && steps.encrypt_state.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfstate-encrypted
+          path: ${{ runner.temp }}/terraform.tfstate.gpg
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Exportar salidas de Terraform
         id: tfout
@@ -409,25 +432,14 @@ jobs:
           set -euo pipefail
           URL="${{ steps.tfout.outputs.domain_url }}"
           echo "Probando ${URL}/healthz"
-          # -k: el origen usa un certificado autofirmado y, si Cloudflare no
-          # está en modo "Full", la conexión directa también es autofirmada.
-          curl -k --fail --silent --show-error \
+          curl --fail --silent --show-error \
             --retry 30 --retry-delay 10 --retry-all-errors \
             "${URL}/healthz"
           echo
-          curl -k --fail --silent --show-error --output /dev/null \
+          curl --fail --silent --show-error --output /dev/null \
             --retry 10 --retry-delay 10 --retry-all-errors \
             "${URL}/welcome"
           echo "Smoke test OK: ${URL}"
-
-      - name: Subir estado Terraform
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tfstate
-          path: infra/terraform/terraform.tfstate*
-          if-no-files-found: warn
-          retention-days: 90
 
   # ═══════════════════════════════════════════════════════════════════════════
   # 7. Destruir infraestructura (manual)
@@ -435,7 +447,7 @@ jobs:
   destroy:
     name: Destruir infraestructura (Terraform destroy)
     runs-on: ubuntu-latest
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.event.inputs.action == 'destroy'
     environment: production
     env:
       TF_IN_AUTOMATION: "true"
@@ -466,17 +478,41 @@ jobs:
       - name: Descargar estado Terraform
         uses: dawidd6/action-download-artifact@v6
         with:
-          name: tfstate
-          path: infra/terraform
+          name: tfstate-encrypted
+          path: ${{ runner.temp }}/tfstate
           workflow: pipeline.yml
+          branch: main
           search_artifacts: true
+          workflow_conclusion: ""
           if_no_artifact_found: fail
           github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Descifrar estado Terraform
+        env:
+          TERRAFORM_STATE_PASSPHRASE: ${{ secrets.TERRAFORM_STATE_PASSPHRASE }}
+        run: bash infra/terraform/state-artifact.sh restore
 
       - name: Terraform init
         working-directory: infra/terraform
         run: terraform init -input=false
 
       - name: Terraform destroy
+        id: terraform_destroy
         working-directory: infra/terraform
         run: terraform destroy -auto-approve -input=false
+
+      - name: Cifrar estado después de destroy
+        id: encrypt_state
+        if: always() && steps.terraform_destroy.outcome != 'skipped' && hashFiles('infra/terraform/terraform.tfstate') != ''
+        env:
+          TERRAFORM_STATE_PASSPHRASE: ${{ secrets.TERRAFORM_STATE_PASSPHRASE }}
+        run: bash infra/terraform/state-artifact.sh save
+
+      - name: Subir estado Terraform cifrado
+        if: always() && steps.encrypt_state.outcome == 'success'
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfstate-encrypted
+          path: ${{ runner.temp }}/terraform.tfstate.gpg
+          if-no-files-found: error
+          retention-days: 90

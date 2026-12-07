@@ -94,14 +94,17 @@ Archivo: `.github/workflows/pipeline.yml`.
 | `deploy` | `terraform apply` (Oracle Cloud + Cloudflare), Ansible, smoke test y subida del estado Terraform |
 | `destroy` | Descarga el estado y ejecuta `terraform destroy` |
 
-El estado de Terraform se guarda como artefacto `tfstate` (retención 90 días) y
-se recupera al principio de cada `deploy`/`destroy`. Esto evita mantener un
-backend remoto y es suficiente para el alcance del proyecto.
+El workflow cifra el estado de Terraform con GPG antes de guardarlo como
+artefacto `tfstate-encrypted` (retención de 90 días). Cada `deploy` o `destroy`
+recupera el último artefacto disponible y lo abre con
+`TERRAFORM_STATE_PASSPHRASE`. Conserva la frase de cifrado mientras haya
+infraestructura administrada con ese estado.
 
 ### 2.3 Concurrencia
 
-El grupo `flowstate-${{ github.ref }}-${{ github.event.inputs.action || 'auto' }}`
-cancela ejecuciones antiguas de la misma rama/acción para no solapar despliegues.
+En `main`, los despliegues y la destrucción comparten el mismo grupo de
+concurrencia y esperan a que termine la ejecución activa. En las demás ramas,
+un nuevo push puede cancelar una ejecución anterior.
 
 ---
 
@@ -124,6 +127,8 @@ Configura en **Settings → Secrets and variables → Actions**.
 | `CLOUDFLARE_API_TOKEN` | Token con permiso `DNS:Edit` sobre la zona |
 | `JWT_SECRET` | Firma de tokens de la API (mín. 32 caracteres) |
 | `POSTGRES_PASSWORD` | Contraseña de PostgreSQL en producción |
+| `TERRAFORM_STATE_PASSPHRASE` | Frase de cifrado del estado de Terraform, generada aleatoriamente |
+| `VNC_PASSWORD` | Contraseña de VNC y noVNC (VNC usa los primeros 8 caracteres) |
 
 ### 3.2 Secretos opcionales
 
@@ -135,7 +140,6 @@ Configura en **Settings → Secrets and variables → Actions**.
 | `AUTH_EMAIL_SECRET` | Secreto compartido API ↔ Next.js para el envío de códigos |
 | `GOOGLE_CLIENT_ID` | Login con Google |
 | `OPENROUTER_API_KEY` | Funciones de IA |
-| `VNC_PASSWORD` | Contraseña de noVNC (máx. 8 caracteres; VNC ignora el resto). Si se omite, se inicia sin contraseña |
 
 ### 3.3 Variables (no secretas)
 
@@ -460,7 +464,7 @@ Desde GitHub:
 3. Acción: `destroy`.
 4. Ejecuta el workflow.
 
-El job `destroy` descarga el artefacto `tfstate` más reciente y ejecuta
+El job `destroy` descarga y descifra el artefacto `tfstate-encrypted` más reciente y ejecuta
 `terraform destroy -auto-approve`, eliminando la instancia, IP pública, VCN,
 subredes, security list y registro DNS.
 
@@ -471,7 +475,7 @@ cd infra/terraform
 terraform destroy -auto-approve
 ```
 
-> Si el artefacto `tfstate` ya no existe, el job `destroy` fallará. En ese caso
+> Si el artefacto `tfstate-encrypted` ya no existe, el job `destroy` fallará. En ese caso
 > destruye manualmente desde la consola de Oracle Cloud o vuelve a aplicar con
 > el estado local disponible.
 
@@ -526,7 +530,7 @@ curl -k -I https://localhost/welcome
 | `healthz` no responde | Contenedores aún arrancando | Espera; el playbook reintenta 30 veces |
 | noVNC rechaza la contraseña | Se enviaron más de 8 caracteres o el archivo no es legible | Usa exactamente 8; verifica `ls -l /etc/flowstate/vnc.pass` (`ubuntu:ubuntu 0600`) |
 | noVNC conecta pero se ve negro | El escritorio XFCE aún no arrancó | `systemctl status flowstate-desktop`; reinicia `flowstate-x11vnc` |
-| `destroy` no encuentra estado | Artefacto `tfstate` caducado | Destruye desde Oracle Cloud o reaplica con estado local |
+| `destroy` no encuentra estado | Artefacto `tfstate-encrypted` caducado | Recupera una copia del estado o elimina los recursos en Oracle Cloud y Cloudflare |
 | Playwright falla en CI | Navegador no instalado | El job usa `npx playwright install --with-deps chromium` |
 
 ---
