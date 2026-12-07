@@ -13,7 +13,7 @@ export const useOnboarding = create<OnboardingState>((set, get) => ({
 
   check: async () => {
     try {
-      const { default: SecureStore } = await import('expo-secure-store');
+      const SecureStore = await import('expo-secure-store');
       const val = await SecureStore.getItemAsync(KEY);
       set({ completed: val === '1' });
     } catch {

@@ -9,7 +9,7 @@ import {
 import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Screen, Text, Button } from '@/components/ui';
-import { catppuccin, spacing, radii, typography } from '@/theme/catppuccin';
+import { catppuccin, spacing, radii } from '@/theme/catppuccin';
 import { useAuth } from '@/store/auth';
 
 const CODE_LENGTH = 6;
@@ -18,21 +18,18 @@ export default function VerifyScreen() {
   const router = useRouter();
   const [code, setCode] = useState('');
   const inputRef = useRef<TextInput>(null);
-  const { verify, loading, error, setError, pendingEmail, verificationToken, clearPending } = useAuth();
+  const { user, verify, loading, error, setError, pendingEmail, verificationToken, clearPending } = useAuth();
 
   useEffect(() => {
-    if (!pendingEmail || !verificationToken) router.replace("/(auth)/welcome");
+    if (user) return;
+    if (!pendingEmail || !verificationToken) router.replace('/(auth)/welcome');
     else inputRef.current?.focus();
-  }, [pendingEmail, verificationToken, router]);
+  }, [user, pendingEmail, verificationToken, router]);
 
   async function submit(digits: string) {
-    Haptics.selectionAsync();
-    if (digits.length !== CODE_LENGTH) {
-      setError('Ingresa el código completo');
-      return;
-    }
-    setError(null);
-    if (verificationToken && !loading) await verify({ verification_token: verificationToken, code: digits });
+    if (!verificationToken || loading || digits.length !== CODE_LENGTH) return;
+    void Haptics.selectionAsync();
+    await verify({ verification_token: verificationToken, code: digits });
   }
 
   const boxes = Array.from({ length: CODE_LENGTH }, (_, i) => code[i] ?? '');
@@ -69,6 +66,7 @@ export default function VerifyScreen() {
           <TextInput
             ref={inputRef}
             style={styles.hiddenInput}
+            accessibilityLabel="Código de verificación"
             keyboardType="number-pad"
             maxLength={CODE_LENGTH}
             value={code}
@@ -76,9 +74,6 @@ export default function VerifyScreen() {
               const digits = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
               setCode(digits);
               setError(null);
-              if (digits.length === CODE_LENGTH) {
-                submit(digits);
-              }
             }}
             returnKeyType="go"
             onSubmitEditing={() => submit(code)}
@@ -91,7 +86,7 @@ export default function VerifyScreen() {
           </Text>
         )}
 
-        <Button size="lg" loading={loading} onPress={() => submit(code)}>
+        <Button size="lg" loading={loading} disabled={code.length !== CODE_LENGTH} onPress={() => submit(code)}>
           Verificar
         </Button>
 

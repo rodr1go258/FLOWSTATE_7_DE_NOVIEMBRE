@@ -20,7 +20,8 @@ export default function EmailAuthScreen() {
   }, [pendingEmail, router]);
 
   async function submit() {
-    Haptics.selectionAsync();
+    if (loading) return;
+    void Haptics.selectionAsync();
     setError(null);
 
     if (isLogin) {

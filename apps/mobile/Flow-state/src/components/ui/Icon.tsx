@@ -40,7 +40,7 @@ export type IconName =
   | 'filter'
   | 'tag';
 
-const ICONS: Record<IconName, React.FC<{ color: string; size: number }>> = {
+const ICONS: Record<IconName, React.FC<{ color: NonNullable<SvgProps['color']>; size: number }>> = {
   command: ({ color, size }) => (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <Path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3" />
@@ -250,7 +250,6 @@ export function GoogleLogo({ size = 18 }: GoogleLogoProps) {
 export interface IconProps extends SvgProps {
   name: IconName;
   size?: number;
-  color?: string;
 }
 
 export function Icon({ name, size = 20, color = catppuccin.mocha.text, ...props }: IconProps) {
