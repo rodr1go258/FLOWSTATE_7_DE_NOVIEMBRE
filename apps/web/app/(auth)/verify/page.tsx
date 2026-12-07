@@ -20,6 +20,10 @@ export default function VerifyPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await verify({ verification_token: verificationToken, code });
+    // La verificación actualiza el store de forma asíncrona. Redirigimos aquí
+    // explícitamente para que el flujo no dependa de que AuthGuard observe el
+    // cambio de estado en el mismo ciclo de renderizado.
+    if (useAuth.getState().user) router.replace("/today");
   };
 
   return (
