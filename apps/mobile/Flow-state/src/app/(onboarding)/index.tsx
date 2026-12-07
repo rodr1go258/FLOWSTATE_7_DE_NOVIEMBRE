@@ -7,7 +7,6 @@ import {
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
-import { useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { Screen, Text, Button, Icon } from '@/components/ui';
 import { catppuccin, spacing, radii } from '@/theme/catppuccin';
@@ -38,7 +37,6 @@ export default function OnboardingScreen() {
   const { width } = useWindowDimensions();
   const scrollRef = useRef<ScrollView>(null);
   const [page, setPage] = useState(0);
-  const router = useRouter();
   const { finish } = useOnboarding();
 
   function onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) {
@@ -54,7 +52,6 @@ export default function OnboardingScreen() {
       scrollRef.current?.scrollTo({ x: width * (page + 1), animated: true });
     } else {
       finish();
-      router.replace('/(auth)/welcome');
     }
   }
 
@@ -97,7 +94,7 @@ export default function OnboardingScreen() {
           {page === SLIDES.length - 1 ? 'Empezar' : 'Siguiente'}
         </Button>
         {page < SLIDES.length - 1 && (
-          <Button variant="ghost" size="sm" onPress={() => { finish(); router.replace('/(auth)/welcome'); }}>
+          <Button variant="ghost" size="sm" onPress={finish}>
             Saltar
           </Button>
         )}
