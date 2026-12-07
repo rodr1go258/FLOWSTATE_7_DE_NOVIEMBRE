@@ -135,6 +135,10 @@ están en **`docs/INFRASTRUCTURE.md`**.
 
 ## Dominio y TLS
 
+Si `DOMAIN_NAME` está vacío, el pipeline inicia un Cloudflare Quick Tunnel
+en la VM y muestra la URL HTTPS en el resumen de GitHub Actions. Esta URL
+de demostración cambia cuando se reinicia el túnel.
+
 Terraform crea el registro `A` en Cloudflare apuntando a la IP pública de la
 instancia en Oracle Cloud. Como el origen usa un certificado autofirmado
 generado por Ansible, configura Cloudflare en **SSL/TLS → Full** (no *Full

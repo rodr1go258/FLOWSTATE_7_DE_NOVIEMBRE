@@ -1,0 +1,14 @@
+[Unit]
+Description=Cloudflare Quick Tunnel for FlowState
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=ubuntu
+# El certificado autofirmado se usa solo entre cloudflared y Nginx en loopback.
+ExecStart=/usr/bin/cloudflared tunnel --no-autoupdate --url https://127.0.0.1:443 --no-tls-verify
+Restart=on-failure
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target

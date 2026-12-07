@@ -123,8 +123,8 @@ Configura en **Settings → Secrets and variables → Actions**.
 | `OCI_FINGERPRINT` | Fingerprint de la API key del usuario |
 | `OCI_PRIVATE_KEY` | Contenido PEM de la API key (multilínea) |
 | `OCI_COMPARTMENT_OCID` | Compartment donde crear los recursos |
-| `CLOUDFLARE_ZONE_ID` | Zone ID del dominio |
-| `CLOUDFLARE_API_TOKEN` | Token con permiso `DNS:Edit` sobre la zona |
+| `CLOUDFLARE_ZONE_ID` | Zone ID cuando se usa un dominio propio |
+| `CLOUDFLARE_API_TOKEN` | Token con permiso `DNS:Edit` cuando se usa un dominio propio |
 | `JWT_SECRET` | Firma de tokens de la API (mín. 32 caracteres) |
 | `POSTGRES_PASSWORD` | Contraseña de PostgreSQL en producción |
 | `TERRAFORM_STATE_PASSPHRASE` | Frase de cifrado del estado de Terraform, generada aleatoriamente |

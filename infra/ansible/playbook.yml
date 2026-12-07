@@ -2,9 +2,17 @@
 - name: Configurar VM FlowState (Ubuntu 24.04)
   hosts: flowstate
   become: true
-  gather_facts: true
+  gather_facts: false
 
   pre_tasks:
+    - name: Esperar a que la VM acepte conexiones SSH
+      ansible.builtin.wait_for_connection:
+        timeout: 300
+      when: not ansible_check_mode
+
+    - name: Recopilar datos de la VM
+      ansible.builtin.setup:
+
     - name: Validar variables obligatorias
       ansible.builtin.assert:
         that:
@@ -30,3 +38,5 @@
     - firewall
     - vnc
     - app
+    - role: quick_tunnel
+      when: quick_tunnel_enabled | bool

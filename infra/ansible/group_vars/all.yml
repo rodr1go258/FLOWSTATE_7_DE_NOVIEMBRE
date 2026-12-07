@@ -11,6 +11,8 @@ repo_url: "{{ lookup('env', 'FLOWSTATE_REPO_URL') | default('', true) }}"
 repo_version: "{{ lookup('env', 'FLOWSTATE_REPO_VERSION') | default('main', true) }}"
 
 domain: "{{ lookup('env', 'FLOWSTATE_DOMAIN') | default('localhost', true) }}"
+quick_tunnel_enabled: "{{ lookup('env', 'FLOWSTATE_QUICK_TUNNEL') | default('false', true) | bool }}"
+quick_tunnel_url_file: "{{ lookup('env', 'FLOWSTATE_TUNNEL_URL_FILE') }}"
 
 dockerhub_username: "{{ lookup('env', 'FLOWSTATE_DOCKERHUB_USERNAME') | default('flowstate', true) }}"
 dockerhub_token: "{{ lookup('env', 'FLOWSTATE_DOCKERHUB_TOKEN') | default('', true) }}"
