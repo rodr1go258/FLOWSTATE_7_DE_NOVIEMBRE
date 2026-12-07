@@ -161,7 +161,8 @@ npx playwright test --project=chromium
 La configuración levanta Next.js en `http://localhost:3100` con el backend mock
 (`NEXT_PUBLIC_USE_REAL_API=false`) y puede ejecutar los escenarios en cuatro
 proyectos: `chromium`, `firefox`, `webkit` y `mobile` (iPhone 13). En CI se
-ejecuta el proyecto `chromium`.
+compila Next.js en modo mock, se inicia con `npm run start` y se ejecuta
+el proyecto `chromium`.
 
 Archivos y escenarios:
 
@@ -325,7 +326,7 @@ Tabla de resultados (completar tras ejecutar):
 | Stack producción | `docker compose -f docker-compose.prod.yml up -d` | db/migrate/api/web/nginx OK + smoke HTTPS |
 | Terraform | `terraform fmt -check` + `terraform validate` | PASS |
 | Ansible | `ansible-playbook --syntax-check` + `ansible-lint` | PASS (perfil `production`) |
-| CI GitHub | Actions `FlowState CI/CD` + `CodeQL` | success |
+| CI GitHub | [Historial de FlowState CI/CD](https://github.com/rodr1go258/FLOWSTATE_7_DE_NOVIEMBRE/actions/workflows/pipeline.yml) | Consulta el resultado del commit de entrega |
 | Docker Compose | `docker compose up -d --build` | db/migrate/api/web OK |
 
 ---

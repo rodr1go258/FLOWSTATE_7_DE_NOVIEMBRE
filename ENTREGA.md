@@ -12,14 +12,17 @@
 La web usa la API real en producción (`NEXT_PUBLIC_USE_REAL_API=true` y
 `NEXT_PUBLIC_API_URL=https://flowstate-api-sczg.onrender.com/api/v1`).
 
-## Arquitectura desplegada
+## Despliegue en Vercel y Render
 
-- **Repositorio:** https://github.com/rodr1go258/flowstate-backend (rama `main`).
+- **Repositorio de entrega:** https://github.com/rodr1go258/FLOWSTATE_7_DE_NOVIEMBRE (ramas `main` y `dev`).
 - **Frontend:** Vercel, proyecto `flowstate-web`, Root Directory `apps/web`.
 - **API:** Render, servicio Go `srv-dc8f5pfavr4c73bie2r0`.
 - **Base de datos:** Render PostgreSQL.
 - **Correo:** Gmail con contraseña de aplicación, invocado desde
   `apps/web/app/api/auth/send-code/route.ts`.
+
+El pipeline académico usa Docker Hub, Oracle Cloud y Cloudflare. Los requisitos
+para desplegarlo desde GitHub Actions están en [Infraestructura](docs/INFRASTRUCTURE.md).
 
 ### Flujo de verificación por correo
 
@@ -78,15 +81,13 @@ versiona.
 
 El detalle y los comandos están en [TESTING.md](TESTING.md).
 
-- Unitarias Go: `go build`, `go vet` y `go test ./...` en verde.
-- Unitarias web: Vitest, 7 pruebas en verde.
+- Unitarias: 15 en Go y 40 en Vitest.
+- Integración: 20 pruebas de la API Go con PostgreSQL.
 - API: smoke de 38 comprobaciones, 38/38 en local y 38/38 en producción.
-- E2E: Playwright en Chromium, Firefox, WebKit y iPhone 13 (8 escenarios × 4
-  proyectos).
+- E2E: 17 escenarios de Playwright. GitHub Actions ejecuta el proyecto Chromium.
 - Rendimiento: carga inicial < 5 s.
 - Responsive: sin desbordamiento horizontal en las pantallas principales.
-- CI: workflows `CI`, `Docker CI` y `CodeQL` en success para el commit
-  `7643989`.
+- CI: [historial del pipeline de entrega en GitHub Actions](https://github.com/rodr1go258/FLOWSTATE_7_DE_NOVIEMBRE/actions/workflows/pipeline.yml).
 - Docker: `db`, `migrate`, `api` y `web` levantan con healthchecks y el registro
   con Gmail real se validó de extremo a extremo (código recibido, verificado y
   login correcto).
@@ -98,5 +99,5 @@ lo acordado.
 
 - La API de Render puede tardar ~50 s en el primer arranque (plan gratuito).
 - La base PostgreSQL gratuita de Render expira el 2027-01-02.
-- Para redesplegar: `git push origin main`; Render y Vercel reconstruyen desde
-  GitHub. Los workflows de CI validan el commit antes de la entrega.
+- En el repositorio de entrega, un push a `main` valida el commit y, si pasan
+  las comprobaciones, publica las imágenes y ejecuta el despliegue en OCI.

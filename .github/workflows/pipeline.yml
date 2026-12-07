@@ -133,6 +133,8 @@ jobs:
   e2e-tests:
     name: E2E (Playwright Chromium)
     runs-on: ubuntu-latest
+    env:
+      NEXT_PUBLIC_USE_REAL_API: "false"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -151,6 +153,10 @@ jobs:
       - name: Instalar navegador Playwright
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
+
+      - name: Compilar Next.js para E2E
+        working-directory: apps/web
+        run: npm run build
 
       - name: Ejecutar E2E
         working-directory: apps/web
