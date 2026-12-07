@@ -1,0 +1,122 @@
+# Stack de producción orquestado por Ansible en la VM Ubuntu 24.04.
+# Las imágenes se publican desde GitHub Actions en Docker Hub.
+name: flowstate
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: flowstate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD es obligatorio}
+      POSTGRES_DB: flowstate
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U flowstate -d flowstate"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    networks: [flowstate]
+
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD es obligatorio}
+    volumes:
+      - ./migrations:/migrations:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if psql -h db -U flowstate -d flowstate -tAc "SELECT to_regclass('public.users')" | grep -q users; then
+          echo "Esquema FlowState ya presente, se omite la migración";
+        else
+          echo "Aplicando esquema FlowState";
+          psql -h db -U flowstate -d flowstate -v ON_ERROR_STOP=1 -f /migrations/20260623172511_flowstate-init.sql;
+        fi
+    restart: "no"
+    networks: [flowstate]
+
+  api:
+    image: ${DOCKERHUB_USERNAME:?DOCKERHUB_USERNAME es obligatorio}/flowstate-api:${IMAGE_TAG:-latest}
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL es obligatorio}
+      PORT: "8080"
+      ENV: production
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET es obligatorio}
+      ACCESS_TTL: ${ACCESS_TTL:-15m}
+      REFRESH_TTL: ${REFRESH_TTL:-168h}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      CORS_ORIGINS: https://${DOMAIN:-localhost}
+      RATE_LIMIT_PER_MIN: ${RATE_LIMIT_PER_MIN:-120}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      AUTH_EMAIL_FROM: ${AUTH_EMAIL_FROM:-}
+      AUTH_EMAIL_URL: ${AUTH_EMAIL_URL:-http://web:3000/api/auth/send-code}
+      AUTH_EMAIL_SECRET: ${AUTH_EMAIL_SECRET:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks: [flowstate]
+
+  web:
+    image: ${DOCKERHUB_USERNAME:?DOCKERHUB_USERNAME es obligatorio}/flowstate-web:${IMAGE_TAG:-latest}
+    environment:
+      NODE_ENV: production
+      AUTH_EMAIL_SECRET: ${AUTH_EMAIL_SECRET:-}
+      GMAIL_USER: ${GMAIL_USER:-}
+      GMAIL_APP_PASSWORD: ${GMAIL_APP_PASSWORD:-}
+      AUTH_EMAIL_FROM: ${AUTH_EMAIL_FROM:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/welcome >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    networks: [flowstate]
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/nginx/flowstate.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/nginx/certs:/etc/nginx/certs:ro
+    depends_on:
+      api:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    healthcheck:
+      # 127.0.0.1 evita que localhost resuelva a IPv6 (Nginx escucha IPv4).
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks: [flowstate]
+
+volumes:
+  pgdata:
+
+networks:
+  flowstate:
+    driver: bridge

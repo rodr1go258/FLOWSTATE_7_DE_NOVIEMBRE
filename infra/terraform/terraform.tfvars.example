@@ -1,0 +1,46 @@
+# Copia a terraform.tfvars y ajusta los valores.
+# No commitees terraform.tfvars ni claves privadas.
+
+# ── Autenticación OCI (API Key) ──────────────────────────────────────────────
+# OCIDs los encuentras en la consola de Oracle Cloud (Profile → Tenancy/User).
+tenancy_ocid     = "ocid1.tenancy.oc1..xxxx"
+user_ocid        = "ocid1.user.oc1..xxxx"
+fingerprint      = "aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99"
+# Ruta local al PEM descargado al crear la API key. En CI se usa private_key.
+private_key_path = "~/.oci/oci_api_key.pem"
+region           = "sa-saopaulo-1"
+# Vacío = compartimento raíz (tenancy).
+compartment_ocid = ""
+
+# ── Cómputo ─────────────────────────────────────────────────────────────────
+project_name           = "flowstate"
+instance_shape         = "VM.Standard.A1.Flex" # ARM free tier
+instance_ocpus         = 2
+instance_memory_gbs    = 12
+boot_volume_size_gbs   = 50
+availability_domain    = "" # Vacío = primera disponible
+
+# ── Red ─────────────────────────────────────────────────────────────────────
+vcn_cidr            = "10.20.0.0/16"
+public_subnet_cidrs = ["10.20.10.0/24", "10.20.11.0/24"]
+
+# Restringe el acceso tanto como puedas.
+ssh_allowed_cidr = "0.0.0.0/0"
+vnc_allowed_cidr = "0.0.0.0/0"
+
+# Si se deja vacío, Terraform genera un par de claves y expone la privada
+# mediante `terraform output -raw ssh_private_key`.
+ssh_public_key = ""
+
+# ── Dominio y Cloudflare (necesarios para publicar la app por HTTPS) ────────
+domain_name          = "app.midominio.com"
+cloudflare_zone_id   = "0123456789abcdef0123456789abcdef"
+cloudflare_api_token = "token-con-permiso-dns-edit"
+cloudflare_proxied   = true
+
+# Opcional: nombre del registro si no se puede derivar del dominio.
+# cloudflare_record_name = "app"
+
+tags = {
+  Owner = "equipo-flowstate"
+}

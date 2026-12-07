@@ -1,0 +1,145 @@
+---
+- name: Clonar o actualizar el repositorio
+  ansible.builtin.git:
+    repo: "{{ repo_url }}"
+    dest: "{{ project_dir }}"
+    version: "{{ repo_version }}"
+    force: true
+    update: true
+  when: app_source_mode == 'git'
+
+- name: Copiar docker-compose de producción
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../docker-compose.prod.yml"
+    dest: "{{ project_dir }}/docker-compose.prod.yml"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0644"
+
+- name: Copiar override de build local
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../docker-compose.build.yml"
+    dest: "{{ project_dir }}/docker-compose.build.yml"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0644"
+  when: app_source_mode == 'local'
+
+- name: Crear carpeta de certificados Nginx
+  ansible.builtin.file:
+    path: "{{ project_dir }}/deploy/nginx/certs"
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"
+
+- name: Copiar configuración de Nginx
+  ansible.builtin.copy:
+    src: "{{ playbook_dir }}/../../deploy/nginx/flowstate.conf"
+    dest: "{{ project_dir }}/deploy/nginx/flowstate.conf"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0644"
+
+- name: Generar certificado autofirmado para el origen
+  ansible.builtin.command:
+    argv:
+      - openssl
+      - req
+      - -x509
+      - -nodes
+      - -newkey
+      - rsa:2048
+      - -days
+      - "825"
+      - -keyout
+      - "{{ project_dir }}/deploy/nginx/certs/key.pem"
+      - -out
+      - "{{ project_dir }}/deploy/nginx/certs/cert.pem"
+      - -subj
+      - "/CN={{ domain }}"
+    creates: "{{ project_dir }}/deploy/nginx/certs/cert.pem"
+
+- name: Permisos del certificado
+  ansible.builtin.file:
+    path: "{{ project_dir }}/deploy/nginx/certs/{{ item.name }}"
+    owner: ubuntu
+    group: ubuntu
+    mode: "{{ item.mode }}"
+  loop:
+    - { name: cert.pem, mode: "0644" }
+    - { name: key.pem, mode: "0600" }
+
+- name: Escribir variables de entorno de producción
+  ansible.builtin.template:
+    src: flowstate.env.j2
+    dest: "{{ project_dir }}/.env"
+    owner: ubuntu
+    group: ubuntu
+    mode: "0600"
+  no_log: true
+
+- name: Login en Docker Hub
+  ansible.builtin.command:
+    argv:
+      - docker
+      - login
+      - --username
+      - "{{ dockerhub_username }}"
+      - --password-stdin
+  args:
+    stdin: "{{ dockerhub_token }}"
+  when: dockerhub_token | length > 0
+  no_log: true
+  changed_when: false
+
+- name: Descargar imágenes
+  ansible.builtin.command: docker compose -f docker-compose.prod.yml pull
+  args:
+    chdir: "{{ project_dir }}"
+  changed_when: false
+  when: app_source_mode == 'git'
+
+- name: Construir imágenes en la VM (modo local)
+  ansible.builtin.command: >-
+    docker compose -f docker-compose.prod.yml -f docker-compose.build.yml build
+  args:
+    chdir: "{{ project_dir }}"
+  register: app_compose_build
+  changed_when: true
+  when: app_source_mode == 'local'
+
+- name: Levantar el stack
+  ansible.builtin.command: docker compose -f docker-compose.prod.yml up -d --remove-orphans
+  args:
+    chdir: "{{ project_dir }}"
+  register: app_compose_up
+  changed_when: >-
+    'Started' in app_compose_up.stdout or
+    'Created' in app_compose_up.stdout or
+    'Recreated' in app_compose_up.stdout
+
+- name: Esperar a que la API responda por HTTPS
+  ansible.builtin.uri:
+    url: https://127.0.0.1/healthz
+    validate_certs: false
+    status_code: 200
+    return_content: true
+  register: app_health
+  until: app_health.status == 200
+  retries: 30
+  delay: 5
+  changed_when: false
+  # En un dry-run no hay servicios levantados que esperar.
+  when: not ansible_check_mode
+
+- name: Obtener estado de los contenedores
+  ansible.builtin.command: docker compose -f docker-compose.prod.yml ps
+  args:
+    chdir: "{{ project_dir }}"
+  register: app_compose_ps
+  changed_when: false
+
+- name: Mostrar estado final
+  ansible.builtin.debug:
+    var: app_compose_ps.stdout_lines

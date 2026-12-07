@@ -1,28 +1,35 @@
 # Pruebas — FlowState
 
 Este documento describe cómo reproducir las pruebas del proyecto y resume la
-evidencia obtenida para la entrega. El alcance acordado incluye pruebas
-unitarias, de API, E2E, compatibilidad, rendimiento y usabilidad/responsive.
+evidencia obtenida para la entrega. El alcance incluye pruebas unitarias, de
+integración, de API, E2E, compatibilidad, rendimiento y usabilidad/responsive.
 **Seguridad y regresión quedan fuera de este alcance.**
 
 ## Resumen de la estrategia
 
-| Nivel | Herramienta | Qué cubre |
-|---|---|---|
-| Unitarias API | `go test` | Configuración, auth, metas, wikilinks |
-| Unitarias web | Vitest | API mock: auth, notas, metas, tareas, equipos |
-| API | `scripts/api-smoke.mjs` | 38 comprobaciones sobre la API real |
-| E2E | Playwright | Login, registro/verificación, notas, equipos |
-| Compatibilidad | Playwright projects | Chromium, Firefox, WebKit y iPhone 13 |
-| Rendimiento (UI) | Playwright | Carga inicial < 5 s |
-| Performance (API) | k6 | Línea base, carga, pico, estrés controlado, resistencia y volumen |
-| Automatizadas (regresión UI + API) | Cypress + Cucumber (BDD) | Escenarios Gherkin en `apps/web/cypress/` |
-| Usabilidad/responsive | Playwright | Sin desbordamiento horizontal en escritorio y móvil |
-| Stack completo | Docker Compose | db + migración + API Go + web Next.js |
+| Nivel | Herramienta | Cantidad | Qué cubre |
+|---|---|---|---|
+| Unitarias API | `go test` | 15 | Configuración, auth, metas, wikilinks, health |
+| Unitarias web | Vitest | 40 | API mock: auth, notas, metas, tareas, equipos, utilidades |
+| Integración API + BD | `go test -tags=integration` | 20 | API HTTP real contra PostgreSQL 16 |
+| API (smoke) | `scripts/api-smoke.mjs` | 38 | Comprobaciones sobre la API real |
+| E2E | Playwright | 17 | Login, registro, notas, equipos, metas, perfil, ajustes |
+| Compatibilidad | Playwright projects | 17 × 4 | Chromium, Firefox, WebKit y iPhone 13 |
+| Rendimiento (UI) | Playwright | 1 | Carga inicial < 5 s |
+| Performance (API) | k6 | 6 escenarios | Línea base, carga, pico, estrés, resistencia y volumen |
+| Automatizadas (UI + API) | Cypress + Cucumber (BDD) | 3 features | Escenarios Gherkin en `apps/web/cypress/` |
+| Usabilidad/responsive | Playwright | 2 | Sin desbordamiento horizontal en escritorio y móvil |
+| Stack completo | Docker Compose | — | db + migración + API Go + web Next.js |
+
+El pipeline de CI/CD ejecuta las suites unitarias, de integración, E2E y el lint
+de infraestructura (Terraform + Ansible) en cada `push` a `dev`, y añade el
+despliegue en `main`. Ver `docs/INFRASTRUCTURE.md`.
+
+---
 
 ## 1. Pruebas unitarias
 
-### API Go
+### 1.1 API Go (15 pruebas)
 
 ```bash
 cd apps/api
@@ -31,19 +38,19 @@ go vet ./...
 go test ./...
 ```
 
-Cobertura de los tests añadidos:
+Cobertura por archivo:
 
-- `internal/config/config_test.go`: orígenes CORS por defecto, listas separadas
-  por coma y validación de variables obligatorias.
-- `internal/service/auth_service_test.go`: códigos de 6 dígitos y rechazo de
-  códigos mal formados antes de consultar la base de datos.
-- `internal/service/goal_service_test.go`: progreso válido, rechazo al superar
-  la meta, metas de otro usuario y recurso inexistente.
-- `internal/service/wiki_test.go`: extracción, deduplicación y limpieza de
-  wikilinks.
-- `internal/handler/health_test.go`: endpoint `/healthz`.
+- `internal/config/config_test.go` (5): orígenes CORS por defecto, listas
+  separadas por coma, variables obligatorias y valores por defecto.
+- `internal/service/auth_service_test.go` (2): códigos de 6 dígitos y rechazo
+  de códigos mal formados antes de consultar la base de datos.
+- `internal/service/goal_service_test.go` (4): progreso válido, rechazo al
+  superar la meta, metas de otro usuario y recurso inexistente.
+- `internal/service/wiki_test.go` (3): extracción, deduplicación y limpieza de
+  wikilinks, incluidos casos vacíos y texto plano.
+- `internal/handler/health_test.go` (1): endpoint `/healthz`.
 
-### Web
+### 1.2 Web (40 pruebas)
 
 ```bash
 cd apps/web
@@ -51,12 +58,63 @@ npm run test
 npx tsc --noEmit
 ```
 
-`src/__tests__/mock-api.test.ts` cubre: registro no verificado → verificación,
-login inválido, creación/edición/borrado de notas con wikilinks, progreso de
-metas topado al objetivo, borrado en cascada de tareas, tareas completadas que
-avanzan su meta e invitación de miembros con nombre y correo.
+Cobertura por archivo:
 
-## 2. Pruebas de API (smoke)
+- `src/__tests__/utils.test.ts` (7): utilidades de fecha, texto y formato.
+- `src/__tests__/auth-codes.test.ts` (7): generación/validación de códigos y
+  flujo de verificación.
+- `src/__tests__/mock-api.test.ts` (6): auth, notas, metas, tareas y equipos.
+- `src/__tests__/mock-api-extended.test.ts` (19): casos ampliados de la API
+  mock (paginación, filtros, cascadas, invitaciones, errores).
+- `src/__tests__/mock.test.ts` (1): comprobación básica del backend mock.
+
+---
+
+## 2. Pruebas de integración (API + PostgreSQL)
+
+Suite: `apps/api/integration/api_integration_test.go` (20 pruebas, build tag
+`integration`). Usa un servidor `httptest` real contra **PostgreSQL 16**,
+crea un esquema aislado `it_<uuid>` y aplica `migrations/` antes de ejecutar.
+
+```bash
+cd apps/api
+
+# Requiere una base PostgreSQL accesible
+export INTEGRATION_DATABASE_URL='postgresql://flowstate:flowstate@localhost:5432/flowstate?sslmode=disable'
+
+go test -tags=integration ./integration/... -count=1 -v
+```
+
+En PowerShell:
+
+```powershell
+$env:INTEGRATION_DATABASE_URL='postgresql://flowstate:flowstate@localhost:5432/flowstate?sslmode=disable'
+go test -tags=integration ./integration/... -count=1 -v
+```
+
+> Si `INTEGRATION_DATABASE_URL` no está definida, la suite se omite y termina
+> con código 0, de modo que `go test ./...` sigue funcionando sin base de datos.
+
+Cobertura:
+
+- Salud y rutas protegidas (token inválido/ausente).
+- Registro, envío de código, verificación y login; credenciales inválidas.
+- `refresh`, `logout` y `auth/me`.
+- Actualización de perfil.
+- CRUD de notas, wikilinks, propiedad y paginación.
+- Equipos: creación, miembros, invitaciones y compartir notas.
+- Metas: ciclo de vida y progreso.
+- Tareas: ciclo de vida y filtros.
+- Grafo de conocimiento.
+- Notificaciones: listado y marcado como leídas.
+- Validaciones de entrada.
+
+En CI el job `integration-tests` levanta un servicio PostgreSQL 16 y ejecuta
+esta suite automáticamente.
+
+---
+
+## 3. Pruebas de API (smoke)
 
 El script no requiere dependencias externas (Node 20+). Usa una cuenta ya
 verificada porque leer el código real exige acceso al buzón.
@@ -64,7 +122,6 @@ verificada porque leer el código real exige acceso al buzón.
 ```bash
 cd <raíz-del-repo>
 
-# API local (Docker o go run)
 API_URL=http://localhost:8080 \
 SMOKE_EMAIL=rodrigozeballos521+fs1203f@gmail.com \
 SMOKE_PASSWORD='Flowstate2026!' \
@@ -91,31 +148,47 @@ producción (`https://flowstate-api-sczg.onrender.com`). En una base Docker
 recién migrada solo existe un usuario, así que la invitación se omite con
 `SMOKE_SKIP_INVITE=1` y el resultado es **36/36 PASS**.
 
-## 3. Pruebas E2E (Playwright)
+---
+
+## 4. Pruebas E2E (Playwright, 17 pruebas)
 
 ```bash
 cd apps/web
-npx playwright install   # solo la primera vez
-npx playwright test
+npx playwright install chromium   # solo la primera vez
+npx playwright test --project=chromium
 ```
 
 La configuración levanta Next.js en `http://localhost:3100` con el backend mock
-(`NEXT_PUBLIC_USE_REAL_API=false` de `.env.local`) y ejecuta los mismos
-escenarios en cuatro proyectos: `chromium`, `firefox`, `webkit` y `mobile`
-(iPhone 13).
+(`NEXT_PUBLIC_USE_REAL_API=false`) y puede ejecutar los escenarios en cuatro
+proyectos: `chromium`, `firefox`, `webkit` y `mobile` (iPhone 13). En CI se
+ejecuta el proyecto `chromium`.
 
-Escenarios:
+Archivos y escenarios:
 
-- `login.spec.ts`: login con el usuario demo.
-- `auth-verify.spec.ts`: registro → pantalla de código → verificación → `/today`;
-  además, el botón permanece deshabilitado con menos de 6 dígitos.
-- `knowledge-team.spec.ts`: crear una nota, conservarla tras recargar, crear un
-  equipo e invitar a un miembro.
-- `performance.spec.ts`: la carga inicial de `/welcome` termina en menos de 5 s.
-- `responsive.spec.ts`: sin desbordamiento horizontal en `/welcome`, `/today`,
-  `/knowledge` y `/team` con el viewport de cada proyecto.
+- `e2e/login.spec.ts` (1): login con el usuario demo.
+- `e2e/auth-verify.spec.ts` (2): registro → código → verificación → `/today`;
+  el botón permanece deshabilitado con menos de 6 dígitos.
+- `e2e/knowledge-team.spec.ts` (2): crear una nota y conservarla tras recargar;
+  crear un equipo e invitar a un miembro.
+- `e2e/performance.spec.ts` (1): `/welcome` carga en menos de 5 s.
+- `e2e/responsive.spec.ts` (2): sin desbordamiento horizontal en `/welcome`,
+  `/today`, `/knowledge` y `/team`.
+- `e2e/app-flows.spec.ts` (9):
+  - crear una meta y conservarla tras recargar;
+  - crear una tarea, alternar su estado y filtrarla como hecha;
+  - sumar progreso actualiza el contador de la meta;
+  - editar nombre y handle, y persistir tras recargar;
+  - guardar ajustes y cambiar de tema;
+  - cerrar sesión vuelve a bienvenida;
+  - buscar notas filtra por título y contenido;
+  - abrir una nota y alternar edición/vista previa;
+  - el detalle de una nota muestra su contenido y vuelve al grafo.
 
-## 4. Stack Docker
+El job `e2e-tests` sube el reporte `playwright-report` como artefacto.
+
+---
+
+## 5. Stack Docker
 
 Requisitos: Docker Engine/Desktop con Compose v2.
 
@@ -154,24 +227,32 @@ el código, pero el resto de endpoints sigue operativo. El flujo completo se
 verificó en el stack local: registro `201`, lectura del código desde Gmail por
 IMAP, `POST /auth/verify-email` `200` y login `200` con token.
 
-## 5. Evidencia de la entrega
+### 5.1 Stack de producción (`docker-compose.prod.yml`)
 
-| Prueba | Comando | Resultado |
-|---|---|---|
-| Unitarias Go | `go test ./...` | PASS |
-| Vet Go | `go vet ./...` | PASS |
-| Build Go | `go build ./...` | PASS |
-| Unitarias web | `npm run test` | 7 tests PASS |
-| TypeScript | `npx tsc --noEmit` | PASS |
-| API local | `node scripts/api-smoke.mjs` | 38/38 PASS |
-| API producción | idem con `API_URL=https://flowstate-api-sczg.onrender.com` | 38/38 PASS |
-| API Docker | idem con `SMOKE_SKIP_INVITE=1` | 36/36 PASS |
-| Auth Docker real | registro + código Gmail por IMAP + verificación + login | PASS |
-| E2E Playwright | `npx playwright test` | 8 escenarios × 4 proyectos PASS |
-| CI GitHub | Actions `CI`, `Docker CI`, `CodeQL` | success |
-| Docker Compose | `docker compose up -d --build` | db/migrate/api/web OK |
+El stack de producción se validó localmente con las imágenes
+`flowstate-local/flowstate-api:local` y `flowstate-local/flowstate-web:local`,
+certificados autofirmados y el archivo `.env.prod.local` (no versionado).
 
-## 7. Pruebas automatizadas con Cypress (BDD)
+```bash
+docker compose -f docker-compose.prod.yml --env-file .env.prod.local up -d
+docker compose -f docker-compose.prod.yml --env-file .env.prod.local ps
+```
+
+Resultado local:
+
+- Servicios `db`, `api`, `web` y `nginx` en estado `healthy`; `migrate`
+  terminó con código 0.
+- `/healthz` (HTTPS) → `{"status":"ok"}`.
+- `/welcome` → `200`, `/openapi.json` → `200`, `/swagger/` → `200`.
+- `/api/v1/notes` sin token → `401`.
+- Redirección HTTP → HTTPS → `301`.
+
+Para el detalle de la infraestructura (`docker-compose.prod.yml`, Nginx,
+Terraform, Ansible y Cloudflare) consulta `docs/INFRASTRUCTURE.md`.
+
+---
+
+## 6. Pruebas automatizadas con Cypress (BDD)
 
 Suites automatizadas de interfaz (UI) y de API escritas en Gherkin (español) con
 `@badeball/cypress-cucumber-preprocessor`.
@@ -197,7 +278,9 @@ Las features de API usan `CYPRESS_SMOKE_EMAIL` / `CYPRESS_SMOKE_PASSWORD` (o los
 valores por defecto de la cuenta de prueba). El reporte JSON queda en
 `apps/web/cypress/reports/cucumber.json`.
 
-## 8. Pruebas de performance (k6)
+---
+
+## 7. Pruebas de performance (k6)
 
 Scripts en `performance/k6/` (ver su README): `baseline`, `load`, `spike`, `stress`,
 `soak` y `volume`. Miden tiempos de respuesta (p90/p95/p99), throughput
@@ -222,16 +305,34 @@ Tabla de resultados (completar tras ejecutar):
 | Resistencia | 15 | 33 min | _pendiente_ | _pendiente_ | _pendiente_ |
 | Volumen | 5 | 500 notas | _pendiente_ | _pendiente_ | _pendiente_ |
 
-## 9. Pruebas unitarias — resumen
+---
 
-- **API Go (`go test ./...`)**: 15 pruebas en 5 archivos (`config`, `auth_service`,
-  `goal_service`, `wiki`, `health`).
-- **Web (`npm run test`, Vitest)**: 7 pruebas sobre la API mock.
-- Cobertura: `cd apps/api && go test -cover ./...`
+## 8. Evidencia de la entrega
 
-## 6. Exclusions
+| Prueba | Comando | Resultado |
+|---|---|---|
+| Unitarias Go | `go test ./...` | 15 tests PASS |
+| Vet Go | `go vet ./...` | PASS |
+| Build Go | `go build ./...` | PASS |
+| Unitarias web | `npm run test` | 40 tests PASS |
+| TypeScript | `npx tsc --noEmit` | PASS |
+| Integración API + BD | `go test -tags=integration ./integration/...` | 20/20 PASS local con PostgreSQL 16 en Docker; automatizado en CI |
+| API local | `node scripts/api-smoke.mjs` | 38/38 PASS |
+| API producción | idem con `API_URL=https://flowstate-api-sczg.onrender.com` | 38/38 PASS |
+| API Docker | idem con `SMOKE_SKIP_INVITE=1` | 36/36 PASS |
+| Auth Docker real | registro + código Gmail por IMAP + verificación + login | PASS |
+| E2E Playwright | `npx playwright test --project=chromium` | 17 tests PASS |
+| Stack producción | `docker compose -f docker-compose.prod.yml up -d` | db/migrate/api/web/nginx OK + smoke HTTPS |
+| Terraform | `terraform fmt -check` + `terraform validate` | PASS |
+| Ansible | `ansible-playbook --syntax-check` + `ansible-lint` | PASS (perfil `production`) |
+| CI GitHub | Actions `FlowState CI/CD` + `CodeQL` | success |
+| Docker Compose | `docker compose up -d --build` | db/migrate/api/web OK |
+
+---
+
+## 9. Exclusiones
 
 - **Seguridad**: pruebas de penetración, análisis de vulnerabilidades y RLS no
   forman parte de esta entrega.
-- **Regresión**: no se ejecuta una suite de regresión histórica; el smoke de API
-  y los E2E cubren los flujos críticos actuales.
+- **Regresión**: no se ejecuta una suite de regresión histórica; el smoke de API,
+  la integración y los E2E cubren los flujos críticos actuales.

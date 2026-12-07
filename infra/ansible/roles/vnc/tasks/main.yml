@@ -1,0 +1,85 @@
+---
+- name: Instalar servidor gráfico y noVNC
+  ansible.builtin.apt:
+    name:
+      - xvfb
+      - x11vnc
+      - xfce4
+      - xfce4-terminal
+      - dbus-x11
+      - novnc
+      - websockify
+      - xterm
+    state: present
+    update_cache: true
+
+- name: Crear directorio de configuración
+  ansible.builtin.file:
+    path: /etc/flowstate
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Avisar si la contraseña de VNC supera 8 caracteres
+  ansible.builtin.debug:
+    msg: >-
+      La contraseña VNC solo admite 8 caracteres. Se usarán únicamente los
+      primeros 8; el resto se ignora.
+  when: vnc_password | length > 8
+
+- name: Guardar contraseña de VNC
+  ansible.builtin.shell: |
+    set -euo pipefail
+    x11vnc -storepasswd '{{ vnc_password_effective }}' /etc/flowstate/vnc.pass
+    chmod 600 /etc/flowstate/vnc.pass
+    # x11vnc se ejecuta como el usuario ubuntu; debe poder leer el archivo.
+    chown ubuntu:ubuntu /etc/flowstate/vnc.pass
+  args:
+    # /bin/sh (dash) no soporta `set -o pipefail`; forzamos bash.
+    executable: /bin/bash
+  when: vnc_password | length > 0
+  no_log: true
+  changed_when: false
+
+- name: Crear servicio Xvfb
+  ansible.builtin.template:
+    src: flowstate-xvfb.service.j2
+    dest: /etc/systemd/system/flowstate-xvfb.service
+    mode: "0644"
+  notify: Recargar systemd
+
+- name: Crear servicio de escritorio XFCE
+  ansible.builtin.template:
+    src: flowstate-desktop.service.j2
+    dest: /etc/systemd/system/flowstate-desktop.service
+    mode: "0644"
+  notify: Recargar systemd
+
+- name: Crear servicio x11vnc
+  ansible.builtin.template:
+    src: flowstate-x11vnc.service.j2
+    dest: /etc/systemd/system/flowstate-x11vnc.service
+    mode: "0644"
+  notify: Recargar systemd
+
+- name: Crear servicio noVNC
+  ansible.builtin.template:
+    src: flowstate-novnc.service.j2
+    dest: /etc/systemd/system/flowstate-novnc.service
+    mode: "0644"
+  notify: Recargar systemd
+
+- name: Recargar systemd antes de arrancar los servicios
+  ansible.builtin.meta: flush_handlers
+
+- name: Habilitar y arrancar servicios de escritorio remoto
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    enabled: true
+    state: started
+  loop:
+    - flowstate-xvfb.service
+    - flowstate-desktop.service
+    - flowstate-x11vnc.service
+    - flowstate-novnc.service

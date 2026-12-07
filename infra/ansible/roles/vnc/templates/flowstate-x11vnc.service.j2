@@ -1,0 +1,17 @@
+[Unit]
+Description=FlowState x11vnc server
+After=flowstate-xvfb.service flowstate-desktop.service
+Requires=flowstate-xvfb.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+Environment=DISPLAY={{ vnc_display }}
+ExecStart=/usr/bin/x11vnc -display {{ vnc_display }} -forever -shared -rfbport 5900 -auth /dev/null -noxdamage{% if vnc_password_effective | length > 0 %} -rfbauth /etc/flowstate/vnc.pass{% else %} -nopw{% endif %}
+
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

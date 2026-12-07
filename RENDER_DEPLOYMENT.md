@@ -494,7 +494,7 @@ InsForge maneja backups automáticos. Pero verifica en su dashboard.
 Cuando crezcas:
 - Upgrade a Starter plan ($7/mes)
 - Luego a Standard ($25/mes)
-- Finalmente cloud (AWS, etc.)
+- Finalmente cloud (Oracle Cloud, AWS, etc.)
 
 ### 5. Custom Domain
 Si tienes dominio (ej: api.flowstate.com):

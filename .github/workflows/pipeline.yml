@@ -1,0 +1,476 @@
+name: FlowState CI/CD
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Flujo:
+#   dev  → pruebas unitarias + integración + E2E
+#   main → pruebas + build/push a Docker Hub + Terraform + Ansible + Cloudflare
+#   workflow_dispatch → deploy | destroy | tests-only
+# ─────────────────────────────────────────────────────────────────────────────
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Acción a ejecutar"
+        type: choice
+        required: true
+        default: tests-only
+        options:
+          - deploy
+          - destroy
+          - tests-only
+
+concurrency:
+  group: flowstate-${{ github.ref }}-${{ github.event.inputs.action || 'auto' }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  GO_VERSION: "1.26.4"
+  NODE_VERSION: "20"
+  PYTHON_VERSION: "3.12"
+
+jobs:
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 1. Pruebas unitarias (Go + Web)
+  # ═══════════════════════════════════════════════════════════════════════════
+  unit-tests:
+    name: Unitarias (Go + Web)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: apps/api/go.sum
+
+      - name: Go build
+        working-directory: apps/api
+        run: go build ./...
+
+      - name: Go vet
+        working-directory: apps/api
+        run: go vet ./...
+
+      - name: Go unitarias
+        working-directory: apps/api
+        run: go test ./... -count=1
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Instalar dependencias web
+        working-directory: apps/web
+        run: npm ci
+
+      - name: TypeScript
+        working-directory: apps/web
+        run: npx tsc --noEmit
+
+      - name: Unitarias web (Vitest)
+        working-directory: apps/web
+        run: npm run test
+
+      - name: Build Next.js
+        working-directory: apps/web
+        run: npm run build
+        env:
+          NEXT_PUBLIC_USE_REAL_API: "true"
+          NEXT_PUBLIC_API_URL: https://${{ vars.DOMAIN_NAME || 'flowstate.example.com' }}/api/v1
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 2. Pruebas de integración (PostgreSQL real)
+  # ═══════════════════════════════════════════════════════════════════════════
+  integration-tests:
+    name: Integración (API + PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: flowstate
+          POSTGRES_PASSWORD: flowstate
+          POSTGRES_DB: flowstate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U flowstate -d flowstate"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      INTEGRATION_DATABASE_URL: postgresql://flowstate:flowstate@localhost:5432/flowstate?sslmode=disable
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache-dependency-path: apps/api/go.sum
+
+      - name: Ejecutar integración
+        working-directory: apps/api
+        run: go test -tags=integration ./integration/... -count=1 -v
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 3. Pruebas E2E (Playwright, backend mock)
+  # ═══════════════════════════════════════════════════════════════════════════
+  e2e-tests:
+    name: E2E (Playwright Chromium)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+
+      - name: Instalar dependencias web
+        working-directory: apps/web
+        run: npm ci
+
+      - name: Instalar navegador Playwright
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Ejecutar E2E
+        working-directory: apps/web
+        run: npx playwright test --project=chromium
+
+      - name: Subir reporte Playwright
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 4. Lint de infraestructura (Terraform + Ansible)
+  # ═══════════════════════════════════════════════════════════════════════════
+  infra-lint:
+    name: Infraestructura (Terraform + Ansible)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Terraform fmt
+        working-directory: infra/terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: terraform init -input=false -backend=false
+
+      - name: Terraform validate
+        working-directory: infra/terraform
+        run: terraform validate
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Instalar Ansible y ansible-lint
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "ansible-core>=2.17,<2.21" "ansible-lint>=24,<27"
+
+      - name: Ansible syntax-check
+        working-directory: infra/ansible
+        run: ansible-playbook -i inventory.example.ini --syntax-check playbook.yml
+
+      - name: Ansible lint
+        working-directory: infra/ansible
+        run: ansible-lint playbook.yml
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 5. Build & push a Docker Hub (solo main / deploy manual)
+  # ═══════════════════════════════════════════════════════════════════════════
+  build-push:
+    name: Docker Hub (api + web)
+    runs-on: ubuntu-latest
+    needs: [unit-tests, integration-tests, e2e-tests, infra-lint]
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy')
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validar dominio público
+        shell: bash
+        run: |
+          if [ -z "${{ vars.DOMAIN_NAME }}" ]; then
+            echo "::error::Falta la variable DOMAIN_NAME (Settings → Variables → Actions)."
+            exit 1
+          fi
+
+      - name: Configurar Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Configurar QEMU (multi-arquitectura ARM/AMD)
+        uses: docker/setup-qemu-action@v3
+
+      - name: Login en Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build & push API
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/api
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/flowstate-api:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/flowstate-api:${{ github.sha }}
+
+      - name: Build & push Web
+        uses: docker/build-push-action@v6
+        with:
+          context: ./apps/web
+          push: true
+          platforms: linux/amd64,linux/arm64
+          build-args: |
+            NEXT_PUBLIC_USE_REAL_API=true
+            NEXT_PUBLIC_API_URL=https://${{ vars.DOMAIN_NAME }}/api/v1
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/flowstate-web:latest
+            ${{ secrets.DOCKERHUB_USERNAME }}/flowstate-web:${{ github.sha }}
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 6. Provisionar (Terraform) + configurar (Ansible) + smoke test
+  # ═══════════════════════════════════════════════════════════════════════════
+  deploy:
+    name: Desplegar (Terraform + Ansible + Cloudflare)
+    runs-on: ubuntu-latest
+    needs: build-push
+    if: |
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'deploy')
+    environment: production
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_private_key: ${{ secrets.OCI_PRIVATE_KEY }}
+      TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+      TF_VAR_region: ${{ vars.OCI_REGION || 'sa-saopaulo-1' }}
+      TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_project_name: flowstate
+      TF_VAR_instance_shape: ${{ vars.OCI_INSTANCE_SHAPE || 'VM.Standard.A1.Flex' }}
+      TF_VAR_instance_ocpus: ${{ vars.OCI_INSTANCE_OCPUS || '2' }}
+      TF_VAR_instance_memory_gbs: ${{ vars.OCI_INSTANCE_MEMORY_GBS || '12' }}
+      TF_VAR_ssh_allowed_cidr: ${{ vars.SSH_ALLOWED_CIDR || '0.0.0.0/0' }}
+      TF_VAR_vnc_allowed_cidr: ${{ vars.VNC_ALLOWED_CIDR || '0.0.0.0/0' }}
+      # Variables para Ansible
+      FLOWSTATE_REPO_URL: https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git
+      FLOWSTATE_REPO_VERSION: ${{ github.ref_name }}
+      FLOWSTATE_DOMAIN: ${{ vars.DOMAIN_NAME }}
+      FLOWSTATE_DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      FLOWSTATE_DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+      FLOWSTATE_IMAGE_TAG: ${{ github.sha }}
+      FLOWSTATE_JWT_SECRET: ${{ secrets.JWT_SECRET }}
+      FLOWSTATE_POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+      FLOWSTATE_GMAIL_USER: ${{ secrets.GMAIL_USER }}
+      FLOWSTATE_GMAIL_APP_PASSWORD: ${{ secrets.GMAIL_APP_PASSWORD }}
+      FLOWSTATE_AUTH_EMAIL_FROM: ${{ secrets.AUTH_EMAIL_FROM }}
+      FLOWSTATE_AUTH_EMAIL_SECRET: ${{ secrets.AUTH_EMAIL_SECRET }}
+      FLOWSTATE_GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      FLOWSTATE_OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      FLOWSTATE_VNC_PASSWORD: ${{ secrets.VNC_PASSWORD }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Recuperar estado Terraform previo (si existe)
+        uses: dawidd6/action-download-artifact@v6
+        continue-on-error: true
+        with:
+          name: tfstate
+          path: infra/terraform
+          workflow: pipeline.yml
+          search_artifacts: true
+          # Acepta artefactos de runs fallidos para no perder el estado si un
+          # deploy anterior quedó a medias (Terraform ya creó recursos).
+          workflow_conclusion: ""
+          if_no_artifact_found: ignore
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Validar secretos de despliegue
+        shell: bash
+        run: |
+          set -euo pipefail
+          : "${TF_VAR_tenancy_ocid:?Falta secrets.OCI_TENANCY_OCID}"
+          : "${TF_VAR_user_ocid:?Falta secrets.OCI_USER_OCID}"
+          : "${TF_VAR_fingerprint:?Falta secrets.OCI_FINGERPRINT}"
+          : "${TF_VAR_private_key:?Falta secrets.OCI_PRIVATE_KEY}"
+          : "${TF_VAR_domain_name:?Falta vars.DOMAIN_NAME}"
+          : "${TF_VAR_cloudflare_zone_id:?Falta secrets.CLOUDFLARE_ZONE_ID}"
+          : "${TF_VAR_cloudflare_api_token:?Falta secrets.CLOUDFLARE_API_TOKEN}"
+          : "${FLOWSTATE_JWT_SECRET:?Falta secrets.JWT_SECRET}"
+          : "${FLOWSTATE_POSTGRES_PASSWORD:?Falta secrets.POSTGRES_PASSWORD}"
+
+      - name: Terraform fmt
+        working-directory: infra/terraform
+        run: terraform fmt -check -recursive
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: terraform init -input=false
+
+      - name: Terraform validate
+        working-directory: infra/terraform
+        run: terraform validate
+
+      - name: Terraform apply
+        working-directory: infra/terraform
+        run: terraform apply -auto-approve -input=false
+
+      - name: Exportar salidas de Terraform
+        id: tfout
+        working-directory: infra/terraform
+        shell: bash
+        run: |
+          echo "public_ip=$(terraform output -raw public_ip)" >> "$GITHUB_OUTPUT"
+          echo "domain_url=$(terraform output -raw domain_url)" >> "$GITHUB_OUTPUT"
+          terraform output -raw ssh_private_key > "${RUNNER_TEMP}/flowstate_key"
+          chmod 600 "${RUNNER_TEMP}/flowstate_key"
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+
+      - name: Instalar Ansible
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "ansible-core>=2.17,<2.19"
+
+      - name: Preparar inventario
+        working-directory: infra/ansible
+        shell: bash
+        run: |
+          cat > inventory.ini <<EOF
+          [flowstate]
+          flowstate-vm ansible_host=${{ steps.tfout.outputs.public_ip }} ansible_user=ubuntu ansible_ssh_private_key_file=${RUNNER_TEMP}/flowstate_key
+          EOF
+
+      - name: Ejecutar playbook Ansible
+        working-directory: infra/ansible
+        run: ansible-playbook -i inventory.ini playbook.yml
+
+      - name: Smoke test HTTP/HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          URL="${{ steps.tfout.outputs.domain_url }}"
+          echo "Probando ${URL}/healthz"
+          # -k: el origen usa un certificado autofirmado y, si Cloudflare no
+          # está en modo "Full", la conexión directa también es autofirmada.
+          curl -k --fail --silent --show-error \
+            --retry 30 --retry-delay 10 --retry-all-errors \
+            "${URL}/healthz"
+          echo
+          curl -k --fail --silent --show-error --output /dev/null \
+            --retry 10 --retry-delay 10 --retry-all-errors \
+            "${URL}/welcome"
+          echo "Smoke test OK: ${URL}"
+
+      - name: Subir estado Terraform
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tfstate
+          path: infra/terraform/terraform.tfstate*
+          if-no-files-found: warn
+          retention-days: 90
+
+  # ═══════════════════════════════════════════════════════════════════════════
+  # 7. Destruir infraestructura (manual)
+  # ═══════════════════════════════════════════════════════════════════════════
+  destroy:
+    name: Destruir infraestructura (Terraform destroy)
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
+    environment: production
+    env:
+      TF_IN_AUTOMATION: "true"
+      TF_VAR_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+      TF_VAR_user_ocid: ${{ secrets.OCI_USER_OCID }}
+      TF_VAR_fingerprint: ${{ secrets.OCI_FINGERPRINT }}
+      TF_VAR_private_key: ${{ secrets.OCI_PRIVATE_KEY }}
+      TF_VAR_compartment_ocid: ${{ secrets.OCI_COMPARTMENT_OCID }}
+      TF_VAR_region: ${{ vars.OCI_REGION || 'sa-saopaulo-1' }}
+      TF_VAR_domain_name: ${{ vars.DOMAIN_NAME }}
+      TF_VAR_cloudflare_zone_id: ${{ secrets.CLOUDFLARE_ZONE_ID }}
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TF_VAR_project_name: flowstate
+      TF_VAR_instance_shape: ${{ vars.OCI_INSTANCE_SHAPE || 'VM.Standard.A1.Flex' }}
+      TF_VAR_instance_ocpus: ${{ vars.OCI_INSTANCE_OCPUS || '2' }}
+      TF_VAR_instance_memory_gbs: ${{ vars.OCI_INSTANCE_MEMORY_GBS || '12' }}
+      TF_VAR_ssh_allowed_cidr: ${{ vars.SSH_ALLOWED_CIDR || '0.0.0.0/0' }}
+      TF_VAR_vnc_allowed_cidr: ${{ vars.VNC_ALLOWED_CIDR || '0.0.0.0/0' }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.9.8"
+
+      - name: Descargar estado Terraform
+        uses: dawidd6/action-download-artifact@v6
+        with:
+          name: tfstate
+          path: infra/terraform
+          workflow: pipeline.yml
+          search_artifacts: true
+          if_no_artifact_found: fail
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Terraform init
+        working-directory: infra/terraform
+        run: terraform init -input=false
+
+      - name: Terraform destroy
+        working-directory: infra/terraform
+        run: terraform destroy -auto-approve -input=false

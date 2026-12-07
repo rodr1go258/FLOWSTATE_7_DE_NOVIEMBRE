@@ -1,0 +1,87 @@
+---
+- name: Preseed de iptables-persistent (IPv4)
+  ansible.builtin.debconf:
+    name: iptables-persistent
+    question: iptables-persistent/autosave_v4
+    vtype: boolean
+    value: "true"
+
+- name: Preseed de iptables-persistent (IPv6)
+  ansible.builtin.debconf:
+    name: iptables-persistent
+    question: iptables-persistent/autosave_v6
+    vtype: boolean
+    value: "true"
+
+- name: Instalar iptables-persistent
+  ansible.builtin.apt:
+    name: iptables-persistent
+    state: present
+
+- name: Permitir tráfico loopback
+  ansible.builtin.iptables:
+    chain: INPUT
+    in_interface: lo
+    jump: ACCEPT
+
+- name: Permitir conexiones establecidas
+  ansible.builtin.iptables:
+    chain: INPUT
+    ctstate:
+      - ESTABLISHED
+      - RELATED
+    jump: ACCEPT
+
+- name: Permitir ICMP
+  ansible.builtin.iptables:
+    chain: INPUT
+    protocol: icmp
+    jump: ACCEPT
+
+- name: Crear cadena FLOWSTATE
+  ansible.builtin.command: iptables -N FLOWSTATE
+  register: firewall_flowstate_chain
+  changed_when: firewall_flowstate_chain.rc == 0
+  failed_when: firewall_flowstate_chain.rc != 0 and 'already exists' not in firewall_flowstate_chain.stderr
+
+- name: Vaciar cadena FLOWSTATE
+  ansible.builtin.command: iptables -F FLOWSTATE
+  changed_when: false
+
+- name: Abrir puertos HTTP/HTTPS/SSH/VNC
+  ansible.builtin.iptables:
+    chain: FLOWSTATE
+    protocol: tcp
+    destination_port: "{{ item }}"
+    jump: ACCEPT
+  loop:
+    - "22"
+    - "80"
+    - "443"
+    - "6080"
+    - "5900"
+
+- name: Eliminar saltos previos a FLOWSTATE
+  ansible.builtin.shell: |
+    while iptables -C INPUT -j FLOWSTATE 2>/dev/null; do
+      iptables -D INPUT -j FLOWSTATE
+    done
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Insertar salto a FLOWSTATE antes de cualquier REJECT
+  ansible.builtin.iptables:
+    chain: INPUT
+    jump: FLOWSTATE
+    action: insert
+    rule_num: 1
+
+- name: Política por defecto DROP en INPUT
+  ansible.builtin.iptables:
+    chain: INPUT
+    policy: DROP
+
+- name: Persistir reglas iptables
+  ansible.builtin.command: netfilter-persistent save
+  changed_when: false

@@ -39,6 +39,25 @@ node_modules/
 .env
 .env.*
 !.env.example
+!.env.prod.example
+
+# Artefactos de Cypress
+apps/web/cypress/screenshots/
+apps/web/cypress/videos/
+apps/web/cypress/downloads/
+
+# Infraestructura
+infra/terraform/.terraform/
+infra/terraform/.oci/
+infra/terraform/*.tfstate
+infra/terraform/*.tfstate.*
+infra/terraform/tfplan
+infra/terraform/*.tfplan
+infra/terraform/terraform.tfvars
+*.pem
+infra/ansible/inventory.ini
+infra/ansible/generated/
+deploy/nginx/certs/
 
 *.zip
 *.bak

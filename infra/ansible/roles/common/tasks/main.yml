@@ -1,0 +1,32 @@
+---
+- name: Actualizar la caché de APT
+  ansible.builtin.apt:
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Instalar paquetes base
+  ansible.builtin.apt:
+    name:
+      - git
+      - curl
+      - ca-certificates
+      - unzip
+      - jq
+      - openssl
+      - python3
+      - python3-apt
+      - iptables
+      - acl
+    state: present
+
+- name: Configurar zona horaria UTC
+  ansible.builtin.command: timedatectl set-timezone UTC
+  changed_when: false
+
+- name: Crear directorio del proyecto
+  ansible.builtin.file:
+    path: "{{ project_dir }}"
+    state: directory
+    owner: ubuntu
+    group: ubuntu
+    mode: "0755"

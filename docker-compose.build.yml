@@ -1,0 +1,22 @@
+# Override opcional para construir las imágenes en la propia VM (sin Docker Hub).
+# Uso:
+#   docker compose -f docker-compose.prod.yml -f docker-compose.build.yml build
+#   docker compose -f docker-compose.prod.yml up -d
+# La etiqueta de la imagen resultante es la misma que usa docker-compose.prod.yml.
+name: flowstate
+
+services:
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+      args:
+        # Next.js incrusta estas variables en tiempo de build.
+        NEXT_PUBLIC_USE_REAL_API: "true"
+        # Ruta relativa: Nginx sirve el frontend y el API bajo el mismo origen.
+        NEXT_PUBLIC_API_URL: /api/v1

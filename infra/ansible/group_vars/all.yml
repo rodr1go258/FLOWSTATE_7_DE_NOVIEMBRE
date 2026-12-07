@@ -1,0 +1,35 @@
+---
+# Variables comunes. Los secretos se leen de variables de entorno para no
+# escribirlos en el repositorio ni en la línea de comandos.
+project_dir: /opt/flowstate
+
+# Origen del código: "git" clona repo_url en la VM; "local" asume que el código
+# ya fue copiado (por ejemplo con rsync) y construye las imágenes en la propia VM.
+app_source_mode: "{{ lookup('env', 'FLOWSTATE_SOURCE_MODE') | default('git', true) }}"
+
+repo_url: "{{ lookup('env', 'FLOWSTATE_REPO_URL') | default('', true) }}"
+repo_version: "{{ lookup('env', 'FLOWSTATE_REPO_VERSION') | default('main', true) }}"
+
+domain: "{{ lookup('env', 'FLOWSTATE_DOMAIN') | default('localhost', true) }}"
+
+dockerhub_username: "{{ lookup('env', 'FLOWSTATE_DOCKERHUB_USERNAME') | default('flowstate', true) }}"
+dockerhub_token: "{{ lookup('env', 'FLOWSTATE_DOCKERHUB_TOKEN') | default('', true) }}"
+image_tag: "{{ lookup('env', 'FLOWSTATE_IMAGE_TAG') | default('latest', true) }}"
+
+jwt_secret: "{{ lookup('env', 'FLOWSTATE_JWT_SECRET') | default('', true) }}"
+postgres_password: "{{ lookup('env', 'FLOWSTATE_POSTGRES_PASSWORD') | default('', true) }}"
+
+gmail_user: "{{ lookup('env', 'FLOWSTATE_GMAIL_USER') | default('', true) }}"
+gmail_app_password: "{{ lookup('env', 'FLOWSTATE_GMAIL_APP_PASSWORD') | default('', true) }}"
+auth_email_from: "{{ lookup('env', 'FLOWSTATE_AUTH_EMAIL_FROM') | default('', true) }}"
+auth_email_secret: "{{ lookup('env', 'FLOWSTATE_AUTH_EMAIL_SECRET') | default('', true) }}"
+google_client_id: "{{ lookup('env', 'FLOWSTATE_GOOGLE_CLIENT_ID') | default('', true) }}"
+openrouter_api_key: "{{ lookup('env', 'FLOWSTATE_OPENROUTER_API_KEY') | default('', true) }}"
+resend_api_key: "{{ lookup('env', 'FLOWSTATE_RESEND_API_KEY') | default('', true) }}"
+
+vnc_password: "{{ lookup('env', 'FLOWSTATE_VNC_PASSWORD') | default('', true) }}"
+# El protocolo VNC solo admite 8 caracteres; el resto se ignora silenciosamente.
+# Usamos siempre los primeros 8 para que lo configurado coincida con lo aceptado.
+vnc_password_effective: "{{ vnc_password[:8] }}"
+vnc_geometry: "1280x800x24"
+vnc_display: ":1"

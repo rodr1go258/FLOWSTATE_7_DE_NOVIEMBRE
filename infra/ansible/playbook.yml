@@ -1,0 +1,32 @@
+---
+- name: Configurar VM FlowState (Ubuntu 24.04)
+  hosts: flowstate
+  become: true
+  gather_facts: true
+
+  pre_tasks:
+    - name: Validar variables obligatorias
+      ansible.builtin.assert:
+        that:
+          - app_source_mode in ['git', 'local']
+          - jwt_secret | length > 0
+          - postgres_password | length > 0
+        fail_msg: >-
+          Faltan variables obligatorias. Exporta FLOWSTATE_JWT_SECRET y
+          FLOWSTATE_POSTGRES_PASSWORD (y FLOWSTATE_SOURCE_MODE=git|local).
+
+    - name: Validar repositorio en modo git
+      ansible.builtin.assert:
+        that:
+          - repo_url | length > 0
+        fail_msg: >-
+          En modo git debes exportar FLOWSTATE_REPO_URL. Para desplegar código
+          ya copiado usa FLOWSTATE_SOURCE_MODE=local.
+      when: app_source_mode == 'git'
+
+  roles:
+    - common
+    - docker
+    - firewall
+    - vnc
+    - app

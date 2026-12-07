@@ -1,0 +1,14 @@
+[Unit]
+Description=FlowState Xvfb virtual display
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+ExecStart=/usr/bin/Xvfb {{ vnc_display }} -screen 0 {{ vnc_geometry }} -ac +extension GLX +render -noreset
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
