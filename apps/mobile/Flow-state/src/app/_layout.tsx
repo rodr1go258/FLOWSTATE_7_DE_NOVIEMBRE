@@ -32,7 +32,15 @@ export default function RootLayout() {
     if (!onboardingDone && !inOnboarding) {
       router.replace('/(onboarding)');
     } else if (onboardingDone && inOnboarding) {
-      router.replace('/(auth)/welcome');
+      // Let the pressed introductory screen finish its native mount update.
+      let nextFrame = 0;
+      const frame = requestAnimationFrame(() => {
+        nextFrame = requestAnimationFrame(() => router.replace('/(auth)/welcome'));
+      });
+      return () => {
+        cancelAnimationFrame(frame);
+        cancelAnimationFrame(nextFrame);
+      };
     } else if (user && (inAuth || inOnboarding)) {
       router.replace('/(tabs)/today');
     } else if (!user && !inAuth && !inOnboarding && onboardingDone) {

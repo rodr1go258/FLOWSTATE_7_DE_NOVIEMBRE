@@ -61,6 +61,7 @@ export default function OnboardingScreen() {
         ref={scrollRef}
         horizontal
         pagingEnabled
+        removeClippedSubviews={false}
         showsHorizontalScrollIndicator={false}
         onScroll={onScroll}
         scrollEventThrottle={16}

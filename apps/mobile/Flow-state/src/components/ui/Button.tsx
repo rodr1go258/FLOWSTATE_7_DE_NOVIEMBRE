@@ -75,6 +75,7 @@ export function Button({
     <Pressable disabled={isDisabled} {...props}>
       {({ pressed }) => (
         <View
+          collapsable={false}
           style={[
             styles.base,
             v.container,
