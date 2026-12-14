@@ -107,6 +107,8 @@ services:
 
   nginx:
     image: nginx:1.27-alpine
+    labels:
+      flowstate.release: ${IMAGE_TAG:-latest}
     ports:
       - "80:80"
       - "443:443"

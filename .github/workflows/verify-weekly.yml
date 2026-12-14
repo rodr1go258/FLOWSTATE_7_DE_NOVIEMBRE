@@ -1,0 +1,51 @@
+name: Verificar buzón desplegado
+on:
+  workflow_dispatch:
+    inputs:
+      deployment:
+        description: ID del despliegue de main que contiene el estado cifrado
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validar la ejecución de producción
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.deployment }}
+        run: |
+          [[ "$RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq '[.head_branch,.path]|join(" ")' | grep -Fx 'main .github/workflows/pipeline.yml'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tfstate-encrypted
+          path: ${{ runner.temp }}/tfstate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.deployment }}
+      - name: Verificar el origen, el buzón y la URL pública
+        env:
+          TERRAFORM_STATE_PASSPHRASE: ${{ secrets.TERRAFORM_STATE_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          umask 077
+          bash infra/terraform/state-artifact.sh restore
+          state=infra/terraform/terraform.tfstate
+          jq -r .outputs.ssh_private_key.value "$state" > "$RUNNER_TEMP/flowstate_key"
+          host=$(jq -r .outputs.public_ip.value "$state")
+          remote=(ssh -i "$RUNNER_TEMP/flowstate_key" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=15 "ubuntu@$host")
+          "${remote[@]}" 'cd /opt/flowstate && sudo docker compose -f docker-compose.prod.yml exec -T nginx nginx -s reload'
+          "${remote[@]}" 'curl -kfsS --retry 10 --retry-all-errors --retry-delay 2 https://127.0.0.1/healthz'
+          "${remote[@]}" 'sudo bash /opt/flowstate/scripts/weekly-inbox-smoke.sh'
+          url=$("${remote[@]}" 'id=$(systemctl show --property=InvocationID --value flowstate-quick-tunnel); sudo journalctl --no-pager -o cat "_SYSTEMD_INVOCATION_ID=$id"' | grep -Eo 'https://[a-z0-9-]+\.trycloudflare\.com' | tail -1)
+          [[ "$url" =~ ^https://[a-z0-9-]+\.trycloudflare\.com$ ]]
+          curl -fsS --retry 4 "$url/healthz"
+          curl -fsSL --retry 4 "$url/inbox" -o "$RUNNER_TEMP/inbox.html"
+          echo "Buzón verificado: $url/inbox" | tee -a "$GITHUB_STEP_SUMMARY"
