@@ -6,7 +6,11 @@ if [[ -n "${FLOWSTATE_DB_CONTAINER:-}" ]]; then
     db=("${DOCKER_CLI:-docker}" exec -i "$FLOWSTATE_DB_CONTAINER" sh -c 'exec psql -U "${POSTGRES_USER:-postgres}" -d "${POSTGRES_DB:-${POSTGRES_USER:-postgres}}" "$@"' sh -X -q -v ON_ERROR_STOP=1)
 fi
 "${db[@]}" < schema.sql
-jar=( "${HADOOP_HOME:?}"/share/hadoop/tools/lib/hadoop-streaming-*.jar )
+if [[ -n "${REPORT_JARS:-}" ]]; then
+    streaming=(java -Xmx384m -cp "$REPORT_JARS/*" org.apache.hadoop.streaming.HadoopStreaming)
+else
+    streaming=("$HADOOP_HOME/bin/hadoop" jar "$HADOOP_HOME"/share/hadoop/tools/lib/hadoop-streaming-*.jar)
+fi
 team=""
 if [[ "${1:-}" == "--replay-team" ]]; then
     team=${2:?Falta el UUID del equipo}
@@ -33,7 +37,7 @@ SQL
     trap 'rm -rf -- "$tmp"' EXIT
     "${db[@]}" -At -F $'\t' -v week="$week" -v team="$team" < export.sql > "$tmp/input"
     reducer="$PWD/reduce.py"
-    (cd "$tmp" && "$HADOOP_HOME/bin/hadoop" jar "${jar[0]}" -D mapreduce.framework.name=local -D fs.defaultFS=file:/// \
+    (cd "$tmp" && "${streaming[@]}" -D mapreduce.framework.name=local -D fs.defaultFS=file:/// \
         -files "$reducer" -input "$tmp/input" -output "$tmp/out" -mapper /bin/cat -reducer 'python3 reduce.py')
     cat "$tmp"/out/part-* > "$tmp/counts"
     {

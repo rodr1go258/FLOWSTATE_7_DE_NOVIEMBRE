@@ -8,7 +8,7 @@
     update: true
   when: app_source_mode == 'git'
 
-- name: Copiar docker-compose de producción
+- name: Copiar docker-compose de producciÃ³n
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../docker-compose.prod.yml"
     dest: "{{ project_dir }}/docker-compose.prod.yml"
@@ -33,7 +33,7 @@
     group: ubuntu
     mode: "0755"
 
-- name: Copiar configuración de Nginx
+- name: Copiar configuraciÃ³n de Nginx
   ansible.builtin.copy:
     src: "{{ playbook_dir }}/../../deploy/nginx/flowstate.conf"
     dest: "{{ project_dir }}/deploy/nginx/flowstate.conf"
@@ -70,7 +70,7 @@
     - { name: cert.pem, mode: "0644" }
     - { name: key.pem, mode: "0600" }
 
-- name: Escribir variables de entorno de producción
+- name: Escribir variables de entorno de producciÃ³n
   ansible.builtin.template:
     src: flowstate.env.j2
     dest: "{{ project_dir }}/.env"
@@ -93,14 +93,14 @@
   no_log: true
   changed_when: false
 
-- name: Descargar imágenes
-  ansible.builtin.command: docker compose -f docker-compose.prod.yml pull
+- name: Descargar imÃ¡genes
+  ansible.builtin.command: timeout 300 docker compose -f docker-compose.prod.yml pull --policy missing
   args:
     chdir: "{{ project_dir }}"
   changed_when: false
   when: app_source_mode == 'git'
 
-- name: Construir imágenes en la VM (modo local)
+- name: Construir imÃ¡genes en la VM (modo local)
   ansible.builtin.command: >-
     docker compose -f docker-compose.prod.yml -f docker-compose.build.yml build
   args:
