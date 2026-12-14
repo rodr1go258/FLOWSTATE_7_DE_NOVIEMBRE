@@ -92,6 +92,19 @@ services:
     restart: unless-stopped
     networks: [flowstate]
 
+  weekly-report:
+    image: ${DOCKERHUB_USERNAME:?DOCKERHUB_USERNAME es obligatorio}/flowstate-weekly-report:${IMAGE_TAG:-latest}
+    environment:
+      PGHOST: db
+      PGUSER: flowstate
+      PGDATABASE: flowstate
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD es obligatorio}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: [flowstate]
+
   nginx:
     image: nginx:1.27-alpine
     ports:

@@ -158,3 +158,17 @@ apuntará directamente a la IP.
 - No commitees `.env`, `terraform.tfvars`, `*.tfstate` ni claves privadas.
 - El proyecto usa PostgreSQL; en producción las migraciones se aplican al
   arrancar el contenedor `migrate`.
+
+### Resumen semanal de equipos con Hadoop
+
+En **Progresión**, elegí el equipo al crear la meta. Al crear una tarea, seleccioná esa meta y, si corresponde, una fecha de vencimiento. El buzón muestra el resumen a los miembros que pertenecían al equipo al cierre y siguen siendo miembros cuando se envía.
+
+Para activar el servicio junto al proyecto local con PostgreSQL y la API real:
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.weekly.yml up -d --build weekly-report
+```
+
+En producción, GitHub Actions publica la imagen del resumen junto a la API y la web. El Compose de producción activa el trabajador automáticamente. También se puede ejecutar `bash services/weekly-report/run.sh --once` en un host con Hadoop Streaming, Java, Python 3 y el cliente PostgreSQL configurado mediante las variables habituales de libpq.
+
+La semana cierra el lunes a las 00:00 de Bolivia. El trabajador revisa los cierres pendientes cada 15 minutos. Hadoop MapReduce cuenta cada tarea completada una sola vez por equipo y semana. Una tarea vencida es la que seguía abierta al cierre y cuya fecha límite ya había pasado. Las tareas personales quedan excluidas. El primer resumen registra las finalizaciones observadas desde la activación. El servicio conserva el estado inicial de las tareas para contar también las vencidas que ya existían.

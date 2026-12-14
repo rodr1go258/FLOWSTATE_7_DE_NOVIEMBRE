@@ -27,7 +27,7 @@ export type VerifyBody = { verification_token: string; code: string };
 
 export interface NoteCreateBody { title: string; content: string; team_id?: string | null; tags?: string[]; is_public?: boolean }
 export interface NoteUpdateBody { title?: string; content?: string; tags?: string[]; is_public?: boolean }
-export interface GoalCreateBody { title: string; description?: string; target: number; unit: string; deadline?: string | null }
+export interface GoalCreateBody { team_id?: string; title: string; description?: string; target: number; unit: string; deadline?: string | null }
 export interface GoalUpdateBody { title?: string; description?: string; target?: number; unit?: string; deadline?: string | null }
 export interface TaskCreateBody { title: string; goal_id?: string | null; due_date?: string | null }
 export interface TaskUpdateBody { title?: string; status?: "todo" | "in_progress" | "done"; due_date?: string | null }

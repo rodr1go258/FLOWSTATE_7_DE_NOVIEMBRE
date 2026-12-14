@@ -3,7 +3,7 @@
 import { useEffect, useState, useMemo } from "react";
 import { useAuth } from "@/store/auth";
 import { client } from "@/lib/api/client";
-import type { Goal, Task as TaskType, ActivityStats } from "@/lib/api/client";
+import type { Team, Goal, Task as TaskType, ActivityStats } from "@/lib/api/client";
 import SpotlightCard from "@/components/SpotlightCard";
 import CountUp from "@/components/CountUp";
 import ScrollFloat from "@/components/ScrollFloat";
@@ -23,6 +23,8 @@ export default function ProgressionPage() {
 
   // Create goal
   const [showCreateGoal, setShowCreateGoal] = useState(false);
+  const [teams, setTeams] = useState<Team[]>([]);
+  const [goalTeam, setGoalTeam] = useState("");
   const [goalTitle, setGoalTitle] = useState("");
   const [goalTarget, setGoalTarget] = useState("");
   const [goalUnit, setGoalUnit] = useState("");
@@ -31,6 +33,7 @@ export default function ProgressionPage() {
 
   // Create task
   const [showCreateTask, setShowCreateTask] = useState(false);
+  const [dueDate, setDueDate] = useState("");
   const [taskTitle, setTaskTitle] = useState("");
   const [taskGoalId, setTaskGoalId] = useState<string | null>(null);
 
@@ -39,6 +42,7 @@ export default function ProgressionPage() {
 
   useEffect(() => {
     if (!user) return;
+    client.listTeams(user.id).then(setTeams).catch(() => setTeams([]));
     client.listGoals(user.id).then(setGoals);
     client.listTasks(user.id).then(setTasks);
     client.getActivityStats(user.id).then(setStats);
@@ -70,6 +74,7 @@ export default function ProgressionPage() {
     setCreating(true);
     await client.createGoal(user.id, {
       title: goalTitle,
+      team_id: goalTeam || undefined,
       target: Number(goalTarget),
       unit: goalUnit,
       description: goalDesc || undefined,
@@ -77,6 +82,7 @@ export default function ProgressionPage() {
     const fresh = await client.listGoals(user.id);
     setGoals(fresh);
     setGoalTitle("");
+    setGoalTeam("");
     setGoalTarget("");
     setGoalUnit("");
     setGoalDesc("");
@@ -87,10 +93,11 @@ export default function ProgressionPage() {
 
   const submitTask = async () => {
     if (!user || !taskTitle.trim()) return;
-    await client.createTask(user.id, { title: taskTitle.trim(), goal_id: taskGoalId });
+    await client.createTask(user.id, { title: taskTitle.trim(), goal_id: taskGoalId, due_date: dueDate || null });
     const fresh = await client.listTasks(user.id);
     setTasks(fresh);
     setTaskTitle("");
+    setDueDate("");
     setTaskGoalId(null);
     setShowCreateTask(false);
     if (user) client.getActivityStats(user.id).then(setStats);
@@ -190,6 +197,12 @@ export default function ProgressionPage() {
                 <input type="text" placeholder="unidad (ej: papers)" value={goalUnit} onChange={(e) => setGoalUnit(e.target.value)}
                   className="glass-input rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-overlay2" />
               </div>
+              <label className="block text-sm mb-3">Equipo de la meta
+                <select value={goalTeam} onChange={(e) => setGoalTeam(e.target.value)} className="glass-input rounded-lg px-3 py-2 ml-2">
+                  <option value="">Meta personal</option>
+                  {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
+                </select>
+              </label>
               <input type="text" placeholder="descripción (opcional)" value={goalDesc} onChange={(e) => setGoalDesc(e.target.value)}
                 className="glass-input rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-overlay2 w-full mb-3" />
               <div className="flex gap-2">
@@ -340,6 +353,9 @@ export default function ProgressionPage() {
           {showCreateTask && (
             <div className="glass-card rounded-xl p-4 mb-3 border-l-2 border-mauve/40 space-y-3">
               <h4 className="font-mono text-[10px] uppercase tracking-wider text-overlay1">nueva tarea</h4>
+              <label className="block text-sm">Vencimiento opcional
+                <input type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} className="glass-input rounded-lg px-3 py-2 ml-2" />
+              </label>
               <input type="text" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)}
                 placeholder="título de la tarea" autoFocus
                 className="glass-input rounded-lg px-3 py-2 text-sm text-foreground placeholder:text-overlay2 w-full" />

@@ -239,13 +239,13 @@ export function getGoal(id: string): Goal | null {
   return db.goals.find((g) => g.id === id) ?? null;
 }
 
-export function createGoal(userId: string, body: { title: string; description?: string; target: number; unit: string; deadline?: string | null }): Goal {
+export function createGoal(userId: string, body: { team_id?: string; title: string; description?: string; target: number; unit: string; deadline?: string | null }): Goal {
   const goal: Goal = {
     id: "goal-" + genId(),
     title: body.title,
     description: body.description ?? null,
     user_id: userId,
-    team_id: null,
+    team_id: body.team_id ?? null,
     current: 0,
     target: body.target,
     unit: body.unit,

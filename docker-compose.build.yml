@@ -6,6 +6,9 @@
 name: flowstate
 
 services:
+  weekly-report:
+    build: ./services/weekly-report
+
   api:
     build:
       context: ./apps/api

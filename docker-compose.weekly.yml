@@ -1,0 +1,13 @@
+services:
+  weekly-report:
+    build: ./services/weekly-report
+    environment:
+      PGHOST: db
+      PGUSER: flowstate
+      PGDATABASE: flowstate
+      PGPASSWORD: ${POSTGRES_PASSWORD:-flowstate}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    networks: ["${WEEKLY_NETWORK:-default}"]

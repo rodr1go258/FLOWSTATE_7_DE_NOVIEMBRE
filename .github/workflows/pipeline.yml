@@ -265,14 +265,24 @@ jobs:
             NEXT_PUBLIC_API_URL=/api/v1
           outputs: type=image,name=${{ secrets.DOCKERHUB_USERNAME }}/flowstate-web,push-by-digest=true,name-canonical=true,push=true
 
+      - name: Build & push resumen semanal
+        id: weekly
+        uses: docker/build-push-action@v6
+        with:
+          context: ./services/weekly-report
+          platforms: linux/${{ matrix.arch }}
+          outputs: type=image,name=${{ secrets.DOCKERHUB_USERNAME }}/flowstate-weekly-report,push-by-digest=true,name-canonical=true,push=true
+
       - name: Guardar referencias de las imágenes publicadas
         env:
           ARCH: ${{ matrix.arch }}
           API_DIGEST: ${{ steps.api.outputs.digest }}
+          WEEKLY_DIGEST: ${{ steps.weekly.outputs.digest }}
           WEB_DIGEST: ${{ steps.web.outputs.digest }}
         run: |
           mkdir -p "$RUNNER_TEMP/image-digests"
           printf '%s\n' "$API_DIGEST" > "$RUNNER_TEMP/image-digests/api-$ARCH"
+          printf '%s\n' "$WEEKLY_DIGEST" > "$RUNNER_TEMP/image-digests/weekly-report-$ARCH"
           printf '%s\n' "$WEB_DIGEST" > "$RUNNER_TEMP/image-digests/web-$ARCH"
 
       - name: Subir referencias de imágenes
@@ -311,7 +321,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/image-digests"
-          for service in api web; do
+          for service in api web weekly-report; do
             image="$DOCKERHUB_USERNAME/flowstate-$service"
             docker buildx imagetools create --tag "$image:$GITHUB_SHA" --tag "$image:latest" \
               "$image@$(cat "$service-amd64")" "$image@$(cat "$service-arm64")"
@@ -482,6 +492,10 @@ jobs:
           FLOWSTATE_TUNNEL_URL_FILE: ${{ runner.temp }}/flowstate-tunnel-url
         working-directory: infra/ansible
         run: ansible-playbook -i inventory.ini playbook.yml
+
+      - name: Verificar el resumen semanal y su reintento en el buzón
+        working-directory: infra/ansible
+        run: ansible flowstate -i inventory.ini -b -m ansible.builtin.script -a "../../scripts/weekly-inbox-smoke.sh"
 
       - name: Verificar web y API públicas por HTTPS
         env:
