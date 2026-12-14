@@ -487,6 +487,29 @@ jobs:
           flowstate-vm ansible_host=${{ steps.tfout.outputs.public_ip }} ansible_user=ubuntu ansible_ssh_private_key_file=${RUNNER_TEMP}/flowstate_key
           EOF
 
+      - name: Transferir imágenes de la versión al servidor
+        timeout-minutes: 15
+        env:
+          DEPLOY_HOST: ${{ steps.tfout.outputs.public_ip }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          remote=(ssh -i "$RUNNER_TEMP/flowstate_key" -o StrictHostKeyChecking=accept-new -o BatchMode=yes -o ConnectTimeout=15 "ubuntu@$DEPLOY_HOST")
+          if ! "${remote[@]}" 'command -v docker >/dev/null'; then exit 0; fi
+          "${remote[@]}" 'df -h /; sudo docker system df'
+          case "$("${remote[@]}" uname -m)" in
+            aarch64) platform=linux/arm64 ;;
+            x86_64) platform=linux/amd64 ;;
+            *) exit 1 ;;
+          esac
+          printf '%s' "$FLOWSTATE_DOCKERHUB_TOKEN" | docker login -u "$FLOWSTATE_DOCKERHUB_USERNAME" --password-stdin
+          for service in api web weekly-report; do
+            image="$FLOWSTATE_DOCKERHUB_USERNAME/flowstate-$service:$GITHUB_SHA"
+            if "${remote[@]}" sudo docker image inspect "$image" >/dev/null 2>&1; then continue; fi
+            docker pull --platform "$platform" "$image"
+            docker save "$image" | gzip -1 | "${remote[@]}" sudo docker load
+          done
+
       - name: Ejecutar playbook Ansible
         env:
           FLOWSTATE_TUNNEL_URL_FILE: ${{ runner.temp }}/flowstate-tunnel-url
